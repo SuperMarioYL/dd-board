@@ -60,10 +60,12 @@ Two processes. No server, no database:
 | `downgrade_hypothesis` | Explicitly downgrade a hypothesis that has no runnable probe to an unverified guess |
 | `request_treatment` | **The treatment authorization gate**: refused with the untested gap list while any live hypothesis is untested |
 
-**Two protocol invariants** (enforced at the session-file boundary by the zod schema):
+**Four protocol invariants** (enforced at the session-file boundary by the zod schema):
 
 - **INV-1 treatment gate**: when `treatmentAuthorizedAt` is not null, every non-downgraded hypothesis must be confirmed or refuted — while any hypothesis is untested, treatment is refused.
 - **INV-2 explicit downgrade**: an unprobeable hypothesis must be marked `downgraded-guess`; guesses may not masquerade as verified facts.
+- **INV-3 evidence pairing**: a `confirmed` / `refuted` verdict must carry the probe `result` it was judged from (exitCode, durationMs, timestamp), and a result may only exist on a judged hypothesis — the audit trail is verdict-level plus evidence-level, and neither half stands alone.
+- **INV-4 unique ids**: hypothesis ids are unique within a session; the board and the gap list reference a hypothesis by its id.
 
 ## Quickstart
 
@@ -174,7 +176,7 @@ The session file is the single source of truth; fields and semantics are defined
 
 The audit trail is **verdict-level plus evidence-level**: every executed probe persists its verdict and result (exitCode, durationMs, timestamp, optional output snippet). A complete example ships at [examples/session.example.json](./examples/session.example.json).
 
-Current boundaries (v0.1): static rendering only, no live web board; no automatic root-cause analysis and no built-in models — the protocol engine is model-agnostic and you bring the agent; probes are executed and reported by the agent on the host side.
+Current boundaries (v0.2): static rendering only, no live web board; no automatic root-cause analysis and no built-in models — the protocol engine is model-agnostic and you bring the agent; probes are executed and reported by the agent on the host side.
 
 ## Configuration
 
@@ -187,11 +189,12 @@ There is no config file — convention over configuration:
 
 ## Roadmap
 
-**Shipped (0.1.0)**
+**Shipped (0.2.0)**
 
 - Differential-diagnosis protocol SPEC + zod session schema (INV-1/INV-2)
 - MCP server with the five tools and the treatment authorization gate
 - CLI `init` / `validate` / `render` and the static board board.md / board.html
+- 0.2.0 correctness pass: parallel tool calls no longer drop verdicts (serialized read-modify-write); `validate` rejects a verdict without evidence and duplicate ids (INV-3/INV-4)
 
 **Planned (subject to change)**
 

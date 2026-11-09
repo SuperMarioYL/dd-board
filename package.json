@@ -1,6 +1,6 @@
 {
   "name": "dd-board",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Differential-diagnosis protocol for coding agents: force root-cause hypotheses, cheap discriminating probes, and treatment authorization before any fix.",
   "license": "MIT",
   "type": "module",
@@ -25,7 +25,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node -e \"require('node:fs').chmodSync('dist/cli.js', 0o755)\"",
     "test": "node --test",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "pretest": "npm run build"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",

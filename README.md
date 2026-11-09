@@ -60,10 +60,12 @@ Coding Agent 修 Bug 最贵的浪费，是 Agent 从不确立根因就连环试�
 | `downgrade_hypothesis` | 把绑不出（或跑不出）探针的假设显式降级为未验证猜测 |
 | `request_treatment` | **治疗授权门**：存在 untested 活假设时拒绝并返回缺口清单 |
 
-**两条协议不变式**（由 zod schema 在会话读写边界强制）：
+**四条协议不变式**（由 zod schema 在会话读写边界强制）：
 
 - **INV-1 治疗授权门**：`treatmentAuthorizedAt` 非 null 时，每个非降级假设的 verdict 必须属于 {confirmed, refuted}——存在 untested 假设，治疗请求就被拒绝。
 - **INV-2 显式降级**：unprobeable 假设必须标记 `downgraded-guess`，不允许留在上下文里冒充已验证事实。
+- **INV-3 证据绑定**：`confirmed` / `refuted` 判定必须同时落盘其探针 `result`（exitCode、durationMs、时间戳），反之 `result` 只能出现在已判定的假设上——留痕是判定级 + 证据级，任何一半都不能单独存在。
+- **INV-4 id 唯一**：假设 id 在会话内唯一，诊断板与缺口清单都按 id 引用同一条假设。
 
 ## 快速开始
 
@@ -174,7 +176,7 @@ CLI（`ddboard`）：
 
 「可审计留痕」的口径为**判定级 + 证据级**：每个跑过的探针落盘 verdict 与 result（exitCode、durationMs、时间戳、可选输出片段）。完整示例见 [examples/session.example.json](./examples/session.example.json)。
 
-当前边界（v0.1）：只渲染静态文件，没有实时 Web 看板；不做自动根因分析、不内置任何模型——协议引擎模型无关，agent 由你自带；探针由 agent 在 host 侧执行并回报结果。
+当前边界（v0.2）：只渲染静态文件，没有实时 Web 看板；不做自动根因分析、不内置任何模型——协议引擎模型无关，agent 由你自带；探针由 agent 在 host 侧执行并回报结果。
 
 ## 配置
 
@@ -187,11 +189,12 @@ CLI（`ddboard`）：
 
 ## Roadmap
 
-**已实现（0.1.0）**
+**已实现（0.2.0）**
 
 - 鉴别诊断协议 SPEC 定稿 + zod 会话 schema（INV-1/INV-2）
 - MCP server 五工具 + 治疗授权门
 - CLI `init` / `validate` / `render` 与静态诊断板 board.md / board.html
+- 0.2.0 修正：并发 tool 调用不再丢判定（读改写串行化）；`validate` 拒绝「判定无证据」与重复 id（INV-3/INV-4）
 
 **计划中（可能调整）**
 

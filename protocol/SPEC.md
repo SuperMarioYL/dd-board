@@ -1,6 +1,6 @@
 # DD-Board 鉴别诊断协议 SPEC
 
-- 版本：v0.1（m1 定稿）
+- 版本：v0.2（m1 定稿；v0.2 与已发布状态机对齐，并补 INV-3 / INV-4）
 - 状态：已定稿，可对外发布
 - 字段权威实现：`src/schema.ts`（zod 定义是会话文件的唯一权威，本 SPEC 是其协议文本）
 - 会话文件：`.ddboard/session.json` — 单一事实源，纯 JSON、git 友好
@@ -72,15 +72,17 @@ start_session → propose_hypotheses → record_probe_result / downgrade_hypothe
 
 ### 3.2 propose_hypotheses
 
-提交 top-N 根因假设（默认 N=3，协议最少要求 2 条）。每个假设必须绑定一条区分性探针（`cmd` + `expect`），或显式声明绑不出探针（`probe = null`，`status = "unprobeable"`）。未经探针验证前，所有假设 `verdict = "untested"`。
+提交 top-N 根因假设（默认 N=3，协议最少要求 2 条）。每个假设必须绑定一条区分性探针（`cmd` + `expect`），或显式声明绑不出探针（`probe = null`，`status = "unprobeable"`）。
+
+绑定探针的假设落盘时 `verdict = "untested"`，须先跑探针才能申请治疗授权。绑不出探针的假设在 propose 时即自动降级为 `verdict = "downgraded-guess"`（INV-2），不以 untested 身份混入治疗授权门——猜测从落盘那一刻起就是显式留痕的猜测。
 
 ### 3.3 record_probe_result
 
-对某个 `probeable` 假设执行其探针并落盘判定：按 §4 的判定语义得出 `confirmed` 或 `refuted`，同时写入 `ProbeResult`（`exitCode`、`durationMs`、`at`、可选 `outputSnippet`）。以最新一次判定为准。
+探针由 agent 在 host 侧执行（`probe.cmd`），把运行证据通过 `record_probe_result` 回报：按 §4 的判定语义得出 `confirmed` 或 `refuted`，同时写入 `ProbeResult`（`exitCode`、`durationMs`、`at`、可选 `outputSnippet`）。以最新一次判定为准。判定与证据必须成对落盘（INV-3）。
 
 ### 3.4 downgrade_hypothesis
 
-对绑不出探针的假设执行显式降级：`verdict` 置为 `"downgraded-guess"`，`status` 置为 `"unprobeable"`（`probe = null`）。降级后的假设退出治疗授权门检查，但保留在会话与诊断板中作为留痕。
+把假设显式降级为未验证猜测：`verdict` 置为 `"downgraded-guess"`，`status` 置为 `"unprobeable"`（`probe = null`，已绑定的探针随之解除绑定）。适用于绑了探针但跑不出可判定结果的假设；propose 时即 `probe = null` 的假设已经是 downgraded-guess，此处是幂等确认。降级后的假设退出治疗授权门检查，但保留在会话与诊断板中作为留痕。已有 `confirmed` / `refuted` 判定的假设不能降级——判定是留痕。
 
 ### 3.5 request_treatment（治疗授权门）
 
@@ -89,22 +91,26 @@ start_session → propose_hypotheses → record_probe_result / downgrade_hypothe
 ### verdict 状态转移
 
 ```
-untested ──record_probe_result──→ confirmed | refuted
-unprobeable ──downgrade_hypothesis──→ downgraded-guess
+probe = null        ──propose_hypotheses──→ downgraded-guess（落盘即自动降级）
+probe != null       ──propose_hypotheses──→ untested
+untested            ──record_probe_result──→ confirmed | refuted
+untested            ──downgrade_hypothesis──→ downgraded-guess（探针解绑）
 ```
 
 ## 4. 探针判定语义
 
-探针执行由服务端以子进程运行 `probe.cmd`，按机器可判定规则得出 verdict：
+探针执行方式与判定规则是两件事，本协议只规定后者：agent 在 host 侧执行 `probe.cmd`，把 `ProbeResult` 回报给 `record_probe_result`（服务端不执行子进程——仓库自带的 `src/probes.ts` 是 host 侧的可选参考 runner，复用同一套判定规则，不是服务端行为）。
 
-- 执行结果满足 `probe.expect`（按退出码或输出匹配）→ `confirmed`；
-- 否则 → `refuted`。
+判定规则：对比回报的证据与 `probe.expect`——
+
+- `expect` 形如 `exit code N`（忽略大小写与首尾空白）时按退出码判定：`ProbeResult.exitCode === N` 即 `confirmed`，否则 `refuted`；
+- 其他 `expect` 按输出片段判定：`ProbeResult.outputSnippet` 包含该字符串即 `confirmed`，否则（含未提供片段）`refuted`。
 
 判定不依赖任何模型输出——探针的结论必须是机器可判定的。
 
 ## 5. 协议不变式
 
-两条不变式由 `src/schema.ts` 在会话校验时强制（`parseSession` / `ddboard validate`）。
+四条不变式由 `src/schema.ts` 在会话校验时强制（`parseSession` / `ddboard validate`）。
 
 ### INV-1 治疗授权门
 
@@ -113,6 +119,14 @@ unprobeable ──downgrade_hypothesis──→ downgraded-guess
 ### INV-2 unprobeable 显式降级
 
 `status = "unprobeable"` 的假设必须显式标记为 `verdict = "downgraded-guess"`。猜测就是猜测：不允许留在上下文里冒充已验证事实。
+
+### INV-3 证据绑定
+
+`verdict` 为 `confirmed` 或 `refuted` 的假设，必须同时落盘其判定依据 `result`；反之，`result` 只能出现在 `confirmed` / `refuted` 的假设上。留痕口径是判定级 + 证据级（§7），任何一半都不能单独存在：没有证据的「已确认」不是已验证根因，没有判定的探针结果也不是留痕。
+
+### INV-4 假设 id 唯一
+
+同一会话内假设 `id` 不得重复。诊断板的假设卡、排除留痕与治疗授权门的缺口清单都按 `id` 引用假设，重复 `id` 会让留痕指向两条不同的假设。
 
 ## 6. status 字段权威规则
 

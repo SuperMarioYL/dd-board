@@ -12,6 +12,9 @@ import { promisify } from "node:util";
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const REPO_ROOT = path.dirname(path.dirname(CLI));
 const EXAMPLE = path.join(REPO_ROOT, "examples", "session.example.json");
+const PACKAGE_VERSION = (
+  JSON.parse(await readFile(path.join(REPO_ROOT, "package.json"), "utf8")) as { version: string }
+).version;
 
 const execFileAsync = promisify(execFile);
 
@@ -35,7 +38,8 @@ async function runCli(args: string[], cwd = REPO_ROOT): Promise<RunResult> {
 test("--version prints the package version", async () => {
   const { stdout, code } = await runCli(["--version"]);
   assert.equal(code, 0);
-  assert.equal(stdout.trim(), "0.1.0");
+  // 版本号本身由 test/version.test.ts 锁步断言；这里只验证运行时读到的就是 package.json
+  assert.equal(stdout.trim(), PACKAGE_VERSION);
 });
 
 test("validate accepts the shipped example session", async () => {
@@ -62,6 +66,53 @@ test("validate exits non-zero and prints the zod issues for an invalid session",
     assert.equal(code, 1);
     assert.match(stderr, /校验失败/);
     assert.match(stderr, /downgraded-guess/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("validate rejects audit-trail states the protocol cannot produce", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "ddboard-cli-test-"));
+  try {
+    const judged = (id: string, verdict: "confirmed" | "refuted") => ({
+      id,
+      statement: `${id} statement`,
+      probe: { cmd: "true", expect: "exit code 0" },
+      status: "probeable",
+      verdict,
+      result: null,
+    });
+
+    // INV-3：判定必须有证据——confirmed/refuted 但 result 为 null
+    const noEvidence = path.join(dir, "no-evidence.json");
+    await writeFile(
+      noEvidence,
+      JSON.stringify({
+        bug: { title: "x", repro: "y" },
+        hypotheses: [judged("h-1", "confirmed"), judged("h-2", "refuted")],
+        treatmentAuthorizedAt: "2026-10-12T09:00:00.000Z",
+      }),
+    );
+    const noEvidenceRun = await runCli(["validate", noEvidence]);
+    assert.equal(noEvidenceRun.code, 1);
+    assert.match(noEvidenceRun.stderr, /requires the probe result/);
+
+    // INV-4：假设 id 会话内唯一
+    const duplicate = path.join(dir, "duplicate-ids.json");
+    await writeFile(
+      duplicate,
+      JSON.stringify({
+        bug: { title: "x", repro: "y" },
+        hypotheses: [
+          { ...judged("h-1", "confirmed"), result: { exitCode: 0, durationMs: 1, at: "2026-10-12T08:00:00.000Z" } },
+          { ...judged("h-1", "refuted"), result: { exitCode: 1, durationMs: 1, at: "2026-10-12T08:01:00.000Z" } },
+        ],
+        treatmentAuthorizedAt: "2026-10-12T09:00:00.000Z",
+      }),
+    );
+    const duplicateRun = await runCli(["validate", duplicate]);
+    assert.equal(duplicateRun.code, 1);
+    assert.match(duplicateRun.stderr, /is not unique/);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

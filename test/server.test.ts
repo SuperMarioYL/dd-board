@@ -260,6 +260,52 @@ test("hypotheses without a runnable probe must be downgraded before treatment is
   });
 });
 
+test("parallel record_probe_result calls both persist — no lost verdicts", async () => {
+  await withServer(async (client, dir) => {
+    await call(client, "start_session", { bug: BUG });
+    await call(client, "propose_hypotheses", {
+      hypotheses: [
+        {
+          id: "h-1",
+          statement: "空购物车触发除零",
+          probe: { cmd: "npm test -- cart.empty", expect: "exit code 0" },
+        },
+        {
+          id: "h-2",
+          statement: "缓存击穿导致空指针",
+          probe: { cmd: "grep -rn cache src/cart.ts", expect: "exit code 1" },
+        },
+      ],
+    });
+
+    // MCP host 会并行发起 tool 调用：两次 record_probe_result 同时出发
+    const [first, second] = await Promise.all([
+      call(client, "record_probe_result", {
+        hypothesisId: "h-1",
+        result: { exitCode: 0, durationMs: 42, at: "2026-10-12T08:00:00.000Z" },
+      }),
+      call(client, "record_probe_result", {
+        hypothesisId: "h-2",
+        result: { exitCode: 0, durationMs: 12, at: "2026-10-12T08:01:00.000Z" },
+      }),
+    ]);
+    assert.notEqual(first.isError, true);
+    assert.notEqual(second.isError, true);
+
+    // 会话文件是单一事实源：两条判定与证据都必须落盘（读改写已串行化）
+    const session = await readSession(dir);
+    assert.deepEqual(
+      session.hypotheses.map((h) => [h.id, h.verdict, h.result !== null]),
+      [
+        ["h-1", "confirmed", true],
+        ["h-2", "refuted", true],
+      ],
+    );
+    assert.equal(session.hypotheses[0]?.result?.durationMs, 42);
+    assert.equal(session.hypotheses[1]?.result?.durationMs, 12);
+  });
+});
+
 test("protocol minimums and audit-trail guards reject with clear errors", async () => {
   await withServer(async (client) => {
     // 没有 start_session：一切工具都不可用

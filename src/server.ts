@@ -93,6 +93,27 @@ async function saveSession(session: DiagnosisSession): Promise<void> {
   await writeFile(file, `${JSON.stringify(session, null, 2)}\n`, "utf8");
 }
 
+/**
+ * Serialize every session read-modify-write.
+ *
+ * MCP hosts issue tool calls in parallel (one record_probe_result per
+ * hypothesis is the natural agent behaviour), and every tool is a
+ * load → mutate → save cycle. Two overlapping cycles each load the same
+ * snapshot, so the later write would silently revert the earlier verdict,
+ * evidence and timestamp. Each tool handler runs its whole cycle inside this
+ * queue, so a call always sees the state its predecessor persisted.
+ */
+let sessionQueue: Promise<unknown> = Promise.resolve();
+
+function withSessionLock<T>(task: () => Promise<T>): Promise<T> {
+  const run = sessionQueue.then(task);
+  sessionQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
 // ---------------------------------------------------------------------------
 // Probe judging — protocol/SPEC.md §4
 // ---------------------------------------------------------------------------
@@ -134,7 +155,7 @@ export function judgeProbe(
 
 export function createDBoardServer(): McpServer {
   const server = new McpServer(
-    { name: "dd-board", version: "0.1.0" },
+    { name: "dd-board", version: "0.2.0" },
     {
       instructions:
         "鉴别诊断协议：修 bug 前先 start_session 登记问题；propose_hypotheses 提交至少 2 条根因假设（top-N 默认 N=3）并各绑一条区分性探针；逐条 record_probe_result 取得 confirmed/refuted，绑不出探针的假设用 downgrade_hypothesis 降级为未验证猜测；全部判定后才能 request_treatment 申请治疗授权，动手修复。",
@@ -153,19 +174,20 @@ export function createDBoardServer(): McpServer {
         }),
       }),
     },
-    async ({ bug }) => {
-      const createdAt = new Date().toISOString();
-      await saveSession({ bug, hypotheses: [], treatmentAuthorizedAt: null });
-      return textResult(
-        [
-          "会话已创建：.ddboard/session.json",
-          `- session id: dd-${randomUUID().slice(0, 8)}（createdAt ${createdAt}）`,
-          `- bug: ${bug.title}`,
-          "- hypotheses: 0",
-          "下一步：propose_hypotheses 提交至少 2 条根因假设（top-N 默认 N=3），每条绑定区分性探针 probe{cmd, expect}；绑不出探针的假设置 probe=null。",
-        ].join("\n"),
-      );
-    },
+    async ({ bug }) =>
+      withSessionLock(async () => {
+        const createdAt = new Date().toISOString();
+        await saveSession({ bug, hypotheses: [], treatmentAuthorizedAt: null });
+        return textResult(
+          [
+            "会话已创建：.ddboard/session.json",
+            `- session id: dd-${randomUUID().slice(0, 8)}（createdAt ${createdAt}）`,
+            `- bug: ${bug.title}`,
+            "- hypotheses: 0",
+            "下一步：propose_hypotheses 提交至少 2 条根因假设（top-N 默认 N=3），每条绑定区分性探针 probe{cmd, expect}；绑不出探针的假设置 probe=null。",
+          ].join("\n"),
+        );
+      }),
   );
 
   server.registerTool(
@@ -185,50 +207,51 @@ export function createDBoardServer(): McpServer {
           .describe("本轮提交的假设列表，最少 2 条"),
       }),
     },
-    async ({ hypotheses }) => {
-      const session = await loadSession();
-      if (session.treatmentAuthorizedAt !== null) {
-        throw new Error("会话已授权治疗，不能再追加假设——请新开 start_session 诊断下一个 bug");
-      }
-      if (hypotheses.length < 2) {
-        throw new Error(
-          `协议最少要求 2 条根因假设（top-N 默认 N=3），只收到 ${hypotheses.length} 条`,
-        );
-      }
-      const knownIds = new Set(session.hypotheses.map((hypothesis) => hypothesis.id));
-      for (const { id } of hypotheses) {
-        if (knownIds.has(id)) {
-          throw new Error(`假设 id 重复：${id}`);
+    async ({ hypotheses }) =>
+      withSessionLock(async () => {
+        const session = await loadSession();
+        if (session.treatmentAuthorizedAt !== null) {
+          throw new Error("会话已授权治疗，不能再追加假设——请新开 start_session 诊断下一个 bug");
         }
-        knownIds.add(id);
-      }
-      const proposed: Hypothesis[] = hypotheses.map(({ id, statement, probe }) => ({
-        id,
-        statement,
-        probe,
-        // status 是 probe != null 的冗余反范式副本，写入时在此同步（SPEC §6）
-        status: probe === null ? "unprobeable" : "probeable",
-        // INV-2：unprobeable 假设落盘时必须已是 downgraded-guess——绑不出探针即自动
-        // 降级为未验证猜测（plan §3「跑不出探针的假设自动标 downgraded-guess」），
-        // 不允许以 untested 身份混入治疗授权门
-        verdict: probe === null ? "downgraded-guess" : "untested",
-        result: null,
-      }));
-      session.hypotheses.push(...proposed);
-      await saveSession(session);
-      const roster = proposed.map((hypothesis) =>
-        hypothesis.probe
-          ? `- [${hypothesis.id}] ${hypothesis.status} · untested — 探针: \`${hypothesis.probe.cmd}\`（expect: ${hypothesis.probe.expect}）`
-          : `- [${hypothesis.id}] unprobeable · downgraded-guess（绑不出探针，已自动降级为未验证猜测）`,
-      );
-      return textResult(
-        [
-          `已提交 ${proposed.length} 条假设（会话共 ${session.hypotheses.length} 条）：`,
-          ...roster,
-          "下一步：record_probe_result 逐条落盘探针判定；unprobeable 假设用 downgrade_hypothesis 降级。",
-        ].join("\n"),
-      );
-    },
+        if (hypotheses.length < 2) {
+          throw new Error(
+            `协议最少要求 2 条根因假设（top-N 默认 N=3），只收到 ${hypotheses.length} 条`,
+          );
+        }
+        const knownIds = new Set(session.hypotheses.map((hypothesis) => hypothesis.id));
+        for (const { id } of hypotheses) {
+          if (knownIds.has(id)) {
+            throw new Error(`假设 id 重复：${id}`);
+          }
+          knownIds.add(id);
+        }
+        const proposed: Hypothesis[] = hypotheses.map(({ id, statement, probe }) => ({
+          id,
+          statement,
+          probe,
+          // status 是 probe != null 的冗余反范式副本，写入时在此同步（SPEC §6）
+          status: probe === null ? "unprobeable" : "probeable",
+          // INV-2：unprobeable 假设落盘时必须已是 downgraded-guess——绑不出探针即自动
+          // 降级为未验证猜测（plan §3「跑不出探针的假设自动标 downgraded-guess」），
+          // 不允许以 untested 身份混入治疗授权门
+          verdict: probe === null ? "downgraded-guess" : "untested",
+          result: null,
+        }));
+        session.hypotheses.push(...proposed);
+        await saveSession(session);
+        const roster = proposed.map((hypothesis) =>
+          hypothesis.probe
+            ? `- [${hypothesis.id}] ${hypothesis.status} · untested — 探针: \`${hypothesis.probe.cmd}\`（expect: ${hypothesis.probe.expect}）`
+            : `- [${hypothesis.id}] unprobeable · downgraded-guess（绑不出探针，已自动降级为未验证猜测）`,
+        );
+        return textResult(
+          [
+            `已提交 ${proposed.length} 条假设（会话共 ${session.hypotheses.length} 条）：`,
+            ...roster,
+            "下一步：record_probe_result 逐条落盘探针判定；unprobeable 假设用 downgrade_hypothesis 降级。",
+          ].join("\n"),
+        );
+      }),
   );
 
   server.registerTool(
@@ -243,35 +266,36 @@ export function createDBoardServer(): McpServer {
         ),
       }),
     },
-    async ({ hypothesisId, result }) => {
-      const session = await loadSession();
-      const hypothesis = session.hypotheses.find((h) => h.id === hypothesisId);
-      if (!hypothesis) {
-        const known = session.hypotheses.map((h) => h.id).join("、") || "（无）";
-        throw new Error(`假设不存在：${hypothesisId}（会话内现有：${known}）`);
-      }
-      if (hypothesis.probe === null) {
-        throw new Error(
-          `假设 ${hypothesisId} 是 unprobeable（无探针可跑），用 downgrade_hypothesis 降级，而不是记录探针结果`,
+    async ({ hypothesisId, result }) =>
+      withSessionLock(async () => {
+        const session = await loadSession();
+        const hypothesis = session.hypotheses.find((h) => h.id === hypothesisId);
+        if (!hypothesis) {
+          const known = session.hypotheses.map((h) => h.id).join("、") || "（无）";
+          throw new Error(`假设不存在：${hypothesisId}（会话内现有：${known}）`);
+        }
+        if (hypothesis.probe === null) {
+          throw new Error(
+            `假设 ${hypothesisId} 是 unprobeable（无探针可跑），用 downgrade_hypothesis 降级，而不是记录探针结果`,
+          );
+        }
+        const { verdict, basis } = judgeProbe(hypothesis.probe, result);
+        hypothesis.verdict = verdict;
+        hypothesis.result = result;
+        await saveSession(session);
+        const untested = session.hypotheses
+          .filter((h) => h.verdict === "untested")
+          .map((h) => h.id);
+        return textResult(
+          [
+            `[${hypothesis.id}] verdict: ${verdict} — ${basis}`,
+            `探针证据已落盘：exitCode ${result.exitCode} · ${result.durationMs}ms · ${result.at}`,
+            untested.length === 0
+              ? "所有假设均已判定，可以 request_treatment 申请治疗授权。"
+              : `剩余 untested 假设 ${untested.length} 条：${untested.join("、")}`,
+          ].join("\n"),
         );
-      }
-      const { verdict, basis } = judgeProbe(hypothesis.probe, result);
-      hypothesis.verdict = verdict;
-      hypothesis.result = result;
-      await saveSession(session);
-      const untested = session.hypotheses
-        .filter((h) => h.verdict === "untested")
-        .map((h) => h.id);
-      return textResult(
-        [
-          `[${hypothesis.id}] verdict: ${verdict} — ${basis}`,
-          `探针证据已落盘：exitCode ${result.exitCode} · ${result.durationMs}ms · ${result.at}`,
-          untested.length === 0
-            ? "所有假设均已判定，可以 request_treatment 申请治疗授权。"
-            : `剩余 untested 假设 ${untested.length} 条：${untested.join("、")}`,
-        ].join("\n"),
-      );
-    },
+      }),
   );
 
   server.registerTool(
@@ -283,27 +307,28 @@ export function createDBoardServer(): McpServer {
         hypothesisId: z.string().describe("要降级的假设 id"),
       }),
     },
-    async ({ hypothesisId }) => {
-      const session = await loadSession();
-      const hypothesis = session.hypotheses.find((h) => h.id === hypothesisId);
-      if (!hypothesis) {
-        const known = session.hypotheses.map((h) => h.id).join("、") || "（无）";
-        throw new Error(`假设不存在：${hypothesisId}（会话内现有：${known}）`);
-      }
-      if (hypothesis.verdict === "confirmed" || hypothesis.verdict === "refuted") {
-        throw new Error(
-          `假设 ${hypothesisId} 已有探针判定 ${hypothesis.verdict}，判定是留痕，不能降级`,
+    async ({ hypothesisId }) =>
+      withSessionLock(async () => {
+        const session = await loadSession();
+        const hypothesis = session.hypotheses.find((h) => h.id === hypothesisId);
+        if (!hypothesis) {
+          const known = session.hypotheses.map((h) => h.id).join("、") || "（无）";
+          throw new Error(`假设不存在：${hypothesisId}（会话内现有：${known}）`);
+        }
+        if (hypothesis.verdict === "confirmed" || hypothesis.verdict === "refuted") {
+          throw new Error(
+            `假设 ${hypothesisId} 已有探针判定 ${hypothesis.verdict}，判定是留痕，不能降级`,
+          );
+        }
+        hypothesis.verdict = "downgraded-guess";
+        // SPEC §3.4：降级置 status=unprobeable；status 与 probe != null 必须同步（SPEC §6）
+        hypothesis.status = "unprobeable";
+        hypothesis.probe = null;
+        await saveSession(session);
+        return textResult(
+          `[${hypothesis.id}] 已降级为 downgraded-guess（未验证猜测），不再参与治疗授权门检查。`,
         );
-      }
-      hypothesis.verdict = "downgraded-guess";
-      // SPEC §3.4：降级置 status=unprobeable；status 与 probe != null 必须同步（SPEC §6）
-      hypothesis.status = "unprobeable";
-      hypothesis.probe = null;
-      await saveSession(session);
-      return textResult(
-        `[${hypothesis.id}] 已降级为 downgraded-guess（未验证猜测），不再参与治疗授权门检查。`,
-      );
-    },
+      }),
   );
 
   server.registerTool(
@@ -315,42 +340,43 @@ export function createDBoardServer(): McpServer {
         summary: z.string().describe("治疗摘要：打算如何修复、依据哪个已验证的根因"),
       }),
     },
-    async ({ summary }) => {
-      const session = await loadSession();
-      if (session.treatmentAuthorizedAt !== null) {
-        return textResult(`治疗已于 ${session.treatmentAuthorizedAt} 授权，无需重复申请。`);
-      }
-      if (session.hypotheses.length === 0) {
-        throw new Error(
-          "治疗授权被拒绝：会话中没有任何假设——协议要求先 propose_hypotheses（至少 2 条）再申请治疗",
-        );
-      }
-      const untested = session.hypotheses.filter((h) => h.verdict === "untested");
-      if (untested.length > 0) {
-        // INV-1：拒绝并返回缺口清单（所有 untested 假设 id）
-        throw new Error(
+    async ({ summary }) =>
+      withSessionLock(async () => {
+        const session = await loadSession();
+        if (session.treatmentAuthorizedAt !== null) {
+          return textResult(`治疗已于 ${session.treatmentAuthorizedAt} 授权，无需重复申请。`);
+        }
+        if (session.hypotheses.length === 0) {
+          throw new Error(
+            "治疗授权被拒绝：会话中没有任何假设——协议要求先 propose_hypotheses（至少 2 条）再申请治疗",
+          );
+        }
+        const untested = session.hypotheses.filter((h) => h.verdict === "untested");
+        if (untested.length > 0) {
+          // INV-1：拒绝并返回缺口清单（所有 untested 假设 id）
+          throw new Error(
+            [
+              `治疗授权被拒绝（INV-1）：存在 ${untested.length} 条 untested 假设——${untested.map((h) => h.id).join("、")}`,
+              "先对每条假设 record_probe_result 拿到 confirmed/refuted，绑不出探针的用 downgrade_hypothesis 降级，再重新申请治疗。",
+            ].join("\n"),
+          );
+        }
+        session.treatmentAuthorizedAt = new Date().toISOString();
+        await saveSession(session);
+        const count = (verdict: Hypothesis["verdict"]) =>
+          session.hypotheses.filter((h) => h.verdict === verdict).length;
+        const tallies = (["confirmed", "refuted", "downgraded-guess"] as const)
+          .map((verdict) => `${count(verdict)} ${verdict}`)
+          .join(" / ");
+        return textResult(
           [
-            `治疗授权被拒绝（INV-1）：存在 ${untested.length} 条 untested 假设——${untested.map((h) => h.id).join("、")}`,
-            "先对每条假设 record_probe_result 拿到 confirmed/refuted，绑不出探针的用 downgrade_hypothesis 降级，再重新申请治疗。",
+            `治疗已授权（treatmentAuthorizedAt ${session.treatmentAuthorizedAt}）。`,
+            `会话共 ${session.hypotheses.length} 条假设：${tallies}`,
+            `治疗摘要：${summary}`,
+            "下一步：ddboard render 渲染诊断板，核对假设卡与排除留痕后再动手修复。",
           ].join("\n"),
         );
-      }
-      session.treatmentAuthorizedAt = new Date().toISOString();
-      await saveSession(session);
-      const count = (verdict: Hypothesis["verdict"]) =>
-        session.hypotheses.filter((h) => h.verdict === verdict).length;
-      const tallies = (["confirmed", "refuted", "downgraded-guess"] as const)
-        .map((verdict) => `${count(verdict)} ${verdict}`)
-        .join(" / ");
-      return textResult(
-        [
-          `治疗已授权（treatmentAuthorizedAt ${session.treatmentAuthorizedAt}）。`,
-          `会话共 ${session.hypotheses.length} 条假设：${tallies}`,
-          `治疗摘要：${summary}`,
-          "下一步：ddboard render 渲染诊断板，核对假设卡与排除留痕后再动手修复。",
-        ].join("\n"),
-      );
-    },
+      }),
   );
 
   return server;

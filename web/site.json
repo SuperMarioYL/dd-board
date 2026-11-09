@@ -75,8 +75,8 @@
       "en": "Real commands, real output"
     },
     "note": {
-      "zh": "以下命令与输出取自 dd-board v0.1.0 的实际运行；示例会话使用合成 bug 数据。完整流程 transcript 见仓库 assets/demo-script.md。",
-      "en": "The commands and output below come from actual runs of dd-board v0.1.0; the example session uses a synthetic bug. A full walkthrough transcript ships at assets/demo-script.md."
+      "zh": "以下命令与输出取自 dd-board v0.2.0 的实际运行（长输出为节选）；示例会话使用合成 bug 数据。完整流程 transcript 见仓库 assets/demo-script.md。",
+      "en": "The commands and output below come from actual runs of dd-board v0.2.0 (long output excerpted); the example session uses a synthetic bug. A full walkthrough transcript ships at assets/demo-script.md."
     },
     "source": "https://github.com/SuperMarioYL/dd-board",
     "steps": [
@@ -116,7 +116,7 @@
           "en": "The example session (a synthetic bug) holds 3 hypotheses: 1 confirmed / 1 refuted / 1 downgraded-guess / 0 untested, and passes the protocol validation."
         },
         "command": "node dist/cli.js validate examples/session.example.json",
-        "output": "OK: examples/session.example.json 通过协议校验",
+        "output": "OK: examples/session.example.json 通过协议校验\n- bug: 商品详情页偶发返回价格翻新前的旧价格\n- 假设: 3 条（1 confirmed / 1 refuted / 1 downgraded-guess / 0 untested）\n- 治疗授权: 2026-10-12T09:05:12.000Z",
         "image": "/assets/demo-validate.svg"
       },
       {
@@ -128,8 +128,8 @@
           "zh": "ddboard render 读会话文件，在当前目录产出 board.md / board.html：假设卡、探针结果与被排除分支的完整留痕。",
           "en": "ddboard render reads the session file and writes board.md / board.html into the current directory: hypothesis cards, probe results, and the complete refuted-branch trail."
         },
-        "command": "node dist/cli.js render",
-        "output": "board.md\nboard.html",
+        "command": "node dist/cli.js render examples/session.example.json",
+        "output": "已渲染诊断板（来自 examples/session.example.json）：\n- board.md\n- board.html\n共 3 条假设（1 confirmed / 1 refuted / 1 downgraded-guess / 0 untested）。打开 board.html 核对假设卡与排除留痕。",
         "image": "/assets/demo-render.svg"
       }
     ]
@@ -183,8 +183,8 @@
   },
   "limitations": [
     {
-      "zh": "v0.1 只渲染静态诊断板（board.md / board.html）——没有实时 Web 看板，也不做任何服务端托管。",
-      "en": "v0.1 renders static boards only (board.md / board.html) — no live web board and no server-side hosting."
+      "zh": "v0.2 只渲染静态诊断板（board.md / board.html）——没有实时 Web 看板，也不做任何服务端托管。",
+      "en": "v0.2 renders static boards only (board.md / board.html) — no live web board and no server-side hosting."
     },
     {
       "zh": "不做自动根因分析、不内置任何模型——协议引擎模型无关，agent 由用户自带。",
@@ -285,8 +285,8 @@
     }
   },
   "meta": {
-    "content_version": "1",
-    "source_version": "v0.1.0",
+    "content_version": "2",
+    "source_version": "v0.2.0",
     "visual_profile": "neon-particle",
     "web_factory_ref": "03e7ec8a416f868b847d13b3023bf7d1215db767"
   }
