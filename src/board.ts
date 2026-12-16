@@ -95,6 +95,7 @@ function hypothesisCardMd(hypothesis: Hypothesis): string {
     `### [${hypothesis.id}] ${hypothesis.statement}`,
     "",
     `- **判定**: ${verdictLabel(hypothesis.verdict)}`,
+    `- **状态**: ${hypothesis.status}`,
   ];
   if (hypothesis.probe) {
     lines.push(
@@ -159,6 +160,11 @@ function treatmentMd(session: DiagnosisSession): string {
     (hypothesis) => hypothesis.verdict === "untested",
   );
   const lines = ["- **状态**: 未授权（治疗授权门未通过）"];
+  if (session.hypotheses.length < 2) {
+    lines.push(
+      `- **缺口**: 假设不足 2 条（当前 ${session.hypotheses.length} 条）——协议最少要求 2 条相互竞争的根因假设`,
+    );
+  }
   if (blocking.length > 0) {
     lines.push(`- **缺口**: ${blocking.length} 个假设未验证：${blocking.map((h) => h.id).join("、")}`);
   }
@@ -293,10 +299,19 @@ function treatmentCardHtml(session: DiagnosisSession): string {
   const blocking = session.hypotheses.filter(
     (hypothesis) => hypothesis.verdict === "untested",
   );
+  const gaps: string[] = [];
+  if (session.hypotheses.length < 2) {
+    gaps.push(
+      `假设不足 2 条（当前 ${session.hypotheses.length} 条）——协议最少要求 2 条相互竞争的根因假设`,
+    );
+  }
+  if (blocking.length > 0) {
+    gaps.push(
+      `${blocking.length} 个假设未验证：${blocking.map((h) => escapeHtml(h.id)).join("、")}`,
+    );
+  }
   const gap =
-    blocking.length > 0
-      ? `<p class="field"><span class="k">缺口</span> ${blocking.length} 个假设未验证：${blocking.map((h) => escapeHtml(h.id)).join("、")}</p>`
-      : "";
+    gaps.length > 0 ? `<p class="field"><span class="k">缺口</span> ${gaps.join("；")}</p>` : "";
   return `<section class="card">
   <h2>治疗授权</h2>
   <p><span class="badge untested">未授权</span> <span class="muted">治疗授权门未通过</span></p>
@@ -319,6 +334,7 @@ function hypothesisCardHtml(hypothesis: Hypothesis): string {
   return `<section class="card hypothesis ${HTML_VERDICT_CLASS[hypothesis.verdict]}">
   <h2>[${escapeHtml(hypothesis.id)}] ${escapeHtml(hypothesis.statement)}</h2>
   <p class="field"><span class="k">判定</span>${verdictBadgeHtml(hypothesis.verdict)}</p>
+  <p class="field"><span class="k">状态</span>${escapeHtml(hypothesis.status)}</p>
   ${probe}
   ${result}
 </section>`;

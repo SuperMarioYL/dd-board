@@ -97,3 +97,54 @@ test("html board is static and script-free", () => {
   assert.ok(html.includes("&lt;none&gt;"), "angle brackets in the repro must be escaped");
   assert.ok(!html.includes("<none>"), "repro must not leak a raw tag");
 });
+
+test("board shows explicit status, downgraded guesses and an authorized gate", () => {
+  const session = parseSession({
+    bug: { title: "synthetic", repro: "node repro.js" },
+    hypotheses: [
+      {
+        id: "h-1",
+        statement: CONFIRMED_STATEMENT,
+        probe: { cmd: "npm test", expect: "exit code 0" },
+        status: "probeable",
+        verdict: "confirmed",
+        result: {
+          exitCode: 0,
+          durationMs: 12,
+          at: "2026-10-12T08:00:00.000Z",
+        },
+      },
+      {
+        id: "h-2",
+        statement: "无法用廉价命令区分的猜测",
+        probe: null,
+        status: "unprobeable",
+        verdict: "downgraded-guess",
+        result: null,
+      },
+    ],
+    treatmentAuthorizedAt: "2026-10-12T08:05:00.000Z",
+  });
+  const { markdown, html } = renderDiagnosisBoard(session);
+
+  for (const fragment of ["状态", "probeable", "unprobeable", "downgraded-guess（降级猜测）", "已授权", "2026-10-12T08:05:00.000Z"]) {
+    assert.ok(markdown.includes(fragment), `markdown board should contain ${fragment}`);
+  }
+  for (const fragment of ["状态", "probeable", "unprobeable", "已授权", "downgraded"]) {
+    assert.ok(html.includes(fragment), `html board should contain ${fragment}`);
+  }
+});
+
+test("zero-hypothesis template reports the two-hypothesis minimum as the treatment gap", () => {
+  const session = parseSession({
+    bug: { title: "", repro: "" },
+    hypotheses: [],
+    treatmentAuthorizedAt: null,
+  });
+  const { markdown, html } = renderDiagnosisBoard(session);
+
+  for (const output of [markdown, html]) {
+    assert.ok(output.includes("未授权"), "template session is not authorized");
+    assert.ok(output.includes("假设不足 2 条"), "gap must cite the two-hypothesis minimum");
+  }
+});

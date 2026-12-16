@@ -150,7 +150,7 @@ untested            ──downgrade_hypothesis──→ downgraded-guess（探�
 - 判定级：每个假设的 `verdict`（`confirmed` / `refuted` / `downgraded-guess`）；
 - 证据级：每个跑过的探针落盘 `result` —— `exitCode`、`durationMs`、时间戳 `at`、可选输出片段 `outputSnippet`。
 
-会话文件是纯 JSON 且 git 友好，历史判定变更通过版本历史追溯。静态诊断板 `board.md` / `board.html` 是该留痕的可读投影：假设卡、探针结果（命令、判定、耗时）、被排除分支的完整留痕、治疗授权状态。
+会话文件是纯 JSON 且 git 友好，历史判定变更通过版本历史追溯。静态诊断板 `board.md` / `board.html` 是该留痕的可读投影：假设卡（判定与显式 `status`）、探针结果（命令、判定、耗时）、被排除分支的完整留痕、治疗授权状态（含假设数量下限与未验证缺口）。
 
 ## 8. 接入 MCP host
 
