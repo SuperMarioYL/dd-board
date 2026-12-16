@@ -141,11 +141,11 @@ node dist/cli.js render examples/session.example.json   # writes board.md / boar
 
 ## <img src="https://api.iconify.design/tabler/player-play.svg?color=%232EA043" width="22" height="22" alt=""> Demo
 
-A full walkthrough transcript (init → propose → probe → treatment-gate refusal → render): [assets/demo-script.md](./assets/demo-script.md). The terminal recording script (vhs) lives at [assets/demo.tape](./assets/demo.tape), and the real terminal recording (asciinema) is at [assets/demo.cast](./assets/demo.cast) (`asciinema play assets/demo.cast`).
+A full walkthrough transcript (init → propose → probe → treatment-gate refusal → render): [assets/demo-script.md](./assets/demo-script.md). The terminal recording script (vhs) lives at [assets/demo.tape](./assets/demo.tape), and the real terminal recording (asciinema) is at [assets/demo.cast](./assets/demo.cast) (`asciinema play assets/demo.cast`; the MCP flow is driven by [examples/mcp-flow.mjs](./examples/mcp-flow.mjs) against the real server).
 
 [![Static diagnosis board rendered from the example session](./assets/board-preview.png)](./assets/demo.cast)
 
-This is an actual screenshot of board.html rendered from `examples/session.example.json` by `ddboard render`; click it to open the full terminal recording (~31s: init, the MCP treatment-gate refusal, and render).
+This is an actual screenshot of board.html rendered from `examples/session.example.json` by `ddboard render`; click it to open the full terminal recording (~14s: init, the MCP treatment-gate refusal, and render).
 
 The key moment — the agent jumps to a fix while hypotheses are untested, and the gate refuses it on the spot, naming the gaps:
 

@@ -102,3 +102,49 @@ test("docs/demo-results.json records the treatment-gate transcript from a real r
   assert.ok(gateStep.output.includes("治疗授权被拒绝（INV-1）：存在 2 条 untested 假设——h-1、h-2"));
   assert.ok(gateStep.output.includes("治疗已授权"));
 });
+
+test("shipped demo artifacts do not leak internal workspace paths", () => {
+  const forbidden =
+    /\/Users\/[A-Za-z0-9._-]+|ai-radar|workspace\/(?:builds|products|projects)|scan-2026-\d|\.builder_|\.build_metadata|dd-demo-driver|dd-mcp-demo/;
+  for (const file of [
+    "README.md",
+    "README.en.md",
+    "assets/demo.cast",
+    "assets/demo.tape",
+    "assets/demo-script.md",
+    "docs/demo-results.json",
+    "examples/mcp-flow.mjs",
+  ]) {
+    assert.doesNotMatch(read(file), forbidden, `${file} must not contain internal workspace paths`);
+  }
+});
+
+test("assets/demo.cast is a truthful recording consistent with docs/demo-results.json", () => {
+  const lines = read("assets/demo.cast").trimEnd().split("\n");
+  const header = JSON.parse(lines[0] ?? "{}") as { version?: number; command?: string };
+  assert.equal(header.version, 2, "demo.cast is asciicast v2");
+  assert.equal(header.command, undefined, "demo.cast records the interactive shell, not a private driver");
+
+  const events = lines.slice(1).map((line) => JSON.parse(line) as [number, string, string]);
+  for (let i = 1; i < events.length; i += 1) {
+    assert.ok(events[i]![0] >= events[i - 1]![0], "demo.cast timestamps must be monotonic");
+  }
+  const text = events
+    .filter(([, kind]) => kind === "o")
+    .map(([, , data]) => data)
+    .join("")
+    .replace(/\r\n/g, "\n");
+
+  const results = JSON.parse(read("docs/demo-results.json")) as {
+    steps: { label: string; command: string; output: string }[];
+  };
+  for (const step of results.steps) {
+    assert.ok(text.includes(step.command), `demo.cast echoes the recorded command: ${step.command}`);
+    assert.ok(text.includes(step.output), `demo.cast contains the recorded output for: ${step.label}`);
+  }
+  assert.ok(
+    !text.includes("/private/tmp/dd-board/examples/session.example.json"),
+    "relative-path commands must not print absolute workspace paths",
+  );
+  assert.ok(text.includes("OK: examples/session.example.json"), "validate prints the relative session path");
+});

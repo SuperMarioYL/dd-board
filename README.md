@@ -141,11 +141,11 @@ node dist/cli.js render examples/session.example.json   # 在当前目录产出 
 
 ## <img src="https://api.iconify.design/tabler/player-play.svg?color=%232EA043" width="22" height="22" alt=""> 演示
 
-完整流程 transcript（init → propose → probe → 治疗授权门拒绝 → render）：[assets/demo-script.md](./assets/demo-script.md)，终端录制脚本（vhs）见 [assets/demo.tape](./assets/demo.tape)，实际终端录制的 asciinema 回放见 [assets/demo.cast](./assets/demo.cast)（`asciinema play assets/demo.cast`）。
+完整流程 transcript（init → propose → probe → 治疗授权门拒绝 → render）：[assets/demo-script.md](./assets/demo-script.md)，终端录制脚本（vhs）见 [assets/demo.tape](./assets/demo.tape)，真实终端录制的 asciinema 回放见 [assets/demo.cast](./assets/demo.cast)（`asciinema play assets/demo.cast`；MCP 流程由 [examples/mcp-flow.mjs](./examples/mcp-flow.mjs) 驱动真实 server）。
 
 [![示例会话渲染的静态诊断板](./assets/board-preview.png)](./assets/demo.cast)
 
-上图是 `examples/session.example.json` 经 `ddboard render` 生成的 board.html 实际截图；点击查看完整终端录制（约 31s，含 init、MCP 授权门拒绝与 render）。
+上图是 `examples/session.example.json` 经 `ddboard render` 生成的 board.html 实际截图；点击查看完整终端录制（约 14s，含 init、MCP 授权门拒绝与 render）。
 
 核心一幕——假设还没验证，agent 抢跑治疗，授权门当场拒绝并点名缺口：
 
