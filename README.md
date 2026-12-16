@@ -6,8 +6,8 @@
   <p><strong>强制 Coding Agent 先验证根因假设、再动手修 Bug 的鉴别诊断协议层</strong></p>
   <p>
     <a href="https://github.com/SuperMarioYL/dd-board/actions/workflows/ci.yml"><img src="https://github.com/SuperMarioYL/dd-board/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-    <a href="https://www.npmjs.com/package/dd-board"><img src="https://img.shields.io/npm/v/dd-board" alt="npm version"></a>
-    <img src="https://img.shields.io/node/v/dd-board" alt="node version">
+    <a href="https://github.com/SuperMarioYL/dd-board/releases"><img src="https://img.shields.io/github/v/release/SuperMarioYL/dd-board" alt="Release"></a>
+    <img src="https://img.shields.io/badge/node-%3E%3D22-339933" alt="Node.js >= 22">
     <img src="https://img.shields.io/badge/MCP-compatible-2EA043" alt="MCP compatible">
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT"></a>
   </p>
@@ -74,9 +74,17 @@ Coding Agent 修 Bug 最贵的浪费，是 Agent 从不确立根因就连环试�
 
 ### 1. 安装
 
+当前通过 GitHub Release 的打包产物或源码安装（npm registry 尚未发布）：
+
 ```bash
-npm i -g dd-board
-# 或免安装直跑：npx -y dd-board <命令>
+npm i -g https://github.com/SuperMarioYL/dd-board/releases/download/v0.3.0/dd-board-0.3.0.tgz
+```
+
+或从源码构建并链接到全局：
+
+```bash
+git clone https://github.com/SuperMarioYL/dd-board.git
+cd dd-board && npm ci && npm run build && npm link
 ```
 
 ### 2. 初始化会话
@@ -101,8 +109,8 @@ ddboard init
 {
   "mcpServers": {
     "dd-board": {
-      "command": "npx",
-      "args": ["-y", "dd-board", "mcp"]
+      "command": "ddboard",
+      "args": ["mcp"]
     }
   }
 }
@@ -124,8 +132,9 @@ ddboard render        # 读 .ddboard/session.json，产出 board.md / board.html
 
 ```bash
 git clone https://github.com/SuperMarioYL/dd-board.git && cd dd-board
-npx -y dd-board validate examples/session.example.json
-npx -y dd-board render examples/session.example.json   # 在当前目录产出 board.md / board.html
+npm ci && npm run build
+node dist/cli.js validate examples/session.example.json
+node dist/cli.js render examples/session.example.json   # 在当前目录产出 board.md / board.html
 ```
 
 `examples/session.example.json` 是一个完整的示例会话（合成 bug）：2 条可探针假设已判定、1 条绑不出探针已降级、治疗已授权。

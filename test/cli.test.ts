@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { judgeProbe } from "../dist/server.js";
 
 // 与其他用例相同约定：先 npm run build，再 node --test。
 // CLI 用例通过 spawn dist/cli.js 走真实 bin 入口（package.json 的 ddboard bin 指向它）。
@@ -236,7 +237,92 @@ test("render writes board.md and board.html into the working directory", async (
     assert.match(markdown, /h-1|商品详情页/);
     assert.match(html, /DD-Board 诊断板/);
     assert.match(html, /downgraded-guess/);
+    assert.deepEqual((await readdir(dir)).sort(), ["board.html", "board.md"]);
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("init creates the template, prints a runnable MCP snippet, and never overwrites", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "ddboard-cli-test-"));
+  try {
+    const first = await runCli(["init"], dir);
+    assert.equal(first.code, 0);
+    assert.match(first.stdout, /已创建会话模板/);
+    assert.match(first.stdout, /"command": "ddboard"/);
+    assert.match(first.stdout, /"args": \["mcp"\]/);
+    assert.doesNotMatch(first.stdout, /npx -y dd-board/);
+
+    const sessionFile = path.join(dir, ".ddboard", "session.json");
+    const template = JSON.parse(await readFile(sessionFile, "utf8")) as {
+      hypotheses: unknown[];
+      treatmentAuthorizedAt: string | null;
+    };
+    assert.deepEqual(template.hypotheses, []);
+    assert.equal(template.treatmentAuthorizedAt, null);
+    assert.deepEqual((await readdir(path.join(dir, ".ddboard"))).sort(), ["session.json"]);
+
+    await writeFile(sessionFile, '{"custom": true}\n', "utf8");
+    const second = await runCli(["init"], dir);
+    assert.equal(second.code, 1);
+    assert.match(second.stderr, /已存在会话文件/);
+    assert.equal(await readFile(sessionFile, "utf8"), '{"custom": true}\n');
+    assert.deepEqual((await readdir(path.join(dir, ".ddboard"))).sort(), ["session.json"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("render reports protocol issues and leaves no board behind for an invalid session", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "ddboard-cli-test-"));
+  try {
+    const one = path.join(dir, "one-hypothesis.json");
+    await writeFile(
+      one,
+      JSON.stringify({
+        bug: { title: "x", repro: "y" },
+        hypotheses: [
+          {
+            id: "h-1",
+            statement: "only one",
+            probe: null,
+            status: "unprobeable",
+            verdict: "downgraded-guess",
+            result: null,
+          },
+        ],
+        treatmentAuthorizedAt: null,
+      }),
+    );
+    const result = await runCli(["render", one], dir);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /校验失败/);
+    assert.match(result.stderr, /最少要求 2 条/);
+    assert.deepEqual(await readdir(dir), ["one-hypothesis.json"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the shipped example's recorded verdicts match judgeProbe on its evidence", async () => {
+  const example = JSON.parse(await readFile(EXAMPLE, "utf8")) as {
+    hypotheses: {
+      id: string;
+      probe: { cmd: string; expect: string } | null;
+      verdict: string;
+      result: { exitCode: number; durationMs: number; at: string; outputSnippet?: string } | null;
+    }[];
+  };
+  const judged = example.hypotheses.filter(
+    (hypothesis) => hypothesis.verdict === "confirmed" || hypothesis.verdict === "refuted",
+  );
+  assert.equal(judged.length, 2);
+  for (const hypothesis of judged) {
+    assert.ok(hypothesis.probe && hypothesis.result, `${hypothesis.id} must carry probe + result`);
+    assert.equal(
+      judgeProbe(hypothesis.probe, hypothesis.result).verdict,
+      hypothesis.verdict,
+      `${hypothesis.id} recorded verdict must follow from its evidence`,
+    );
   }
 });

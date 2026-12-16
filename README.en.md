@@ -6,8 +6,8 @@
   <p><strong>The differential-diagnosis protocol layer that forces coding agents to verify root causes before treatment</strong></p>
   <p>
     <a href="https://github.com/SuperMarioYL/dd-board/actions/workflows/ci.yml"><img src="https://github.com/SuperMarioYL/dd-board/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-    <a href="https://www.npmjs.com/package/dd-board"><img src="https://img.shields.io/npm/v/dd-board" alt="npm version"></a>
-    <img src="https://img.shields.io/node/v/dd-board" alt="node version">
+    <a href="https://github.com/SuperMarioYL/dd-board/releases"><img src="https://img.shields.io/github/v/release/SuperMarioYL/dd-board" alt="Release"></a>
+    <img src="https://img.shields.io/badge/node-%3E%3D22-339933" alt="Node.js >= 22">
     <img src="https://img.shields.io/badge/MCP-compatible-2EA043" alt="MCP compatible">
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT"></a>
   </p>
@@ -74,9 +74,17 @@ Prerequisites: Node.js >= 22 and any MCP-capable coding agent host (Claude Code,
 
 ### 1. Install
 
+Install from the packaged GitHub Release artifact or from source (no npm registry package yet):
+
 ```bash
-npm i -g dd-board
-# or run without installing: npx -y dd-board <command>
+npm i -g https://github.com/SuperMarioYL/dd-board/releases/download/v0.3.0/dd-board-0.3.0.tgz
+```
+
+Or build from source and link it globally:
+
+```bash
+git clone https://github.com/SuperMarioYL/dd-board.git
+cd dd-board && npm ci && npm run build && npm link
 ```
 
 ### 2. Initialize a session
@@ -101,8 +109,8 @@ Paste the snippet into your host's MCP config file and restart the session:
 {
   "mcpServers": {
     "dd-board": {
-      "command": "npx",
-      "args": ["-y", "dd-board", "mcp"]
+      "command": "ddboard",
+      "args": ["mcp"]
     }
   }
 }
@@ -124,8 +132,9 @@ Open `board.html` and check the hypothesis cards and the elimination trail — t
 
 ```bash
 git clone https://github.com/SuperMarioYL/dd-board.git && cd dd-board
-npx -y dd-board validate examples/session.example.json
-npx -y dd-board render examples/session.example.json   # writes board.md / board.html into the cwd
+npm ci && npm run build
+node dist/cli.js validate examples/session.example.json
+node dist/cli.js render examples/session.example.json   # writes board.md / board.html into the cwd
 ```
 
 `examples/session.example.json` is a complete example session (synthetic bug): 2 probeable hypotheses judged, 1 downgraded for having no probe, treatment authorized.

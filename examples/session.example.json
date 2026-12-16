@@ -25,12 +25,12 @@
       "statement": "Redis 连接池耗尽导致详情接口回退到进程内旧缓存",
       "probe": {
         "cmd": "node scripts/repro/price-cache-redis-pool.ts --pool-size 1 --fail-on-fallback",
-        "expect": "exit code 0"
+        "expect": "exit code 1"
       },
       "status": "probeable",
       "verdict": "refuted",
       "result": {
-        "exitCode": 1,
+        "exitCode": 0,
         "durationMs": 2876,
         "at": "2026-10-12T08:47:33.000Z",
         "outputSnippet": "redis pool exhausted under load, but in-process fallback never triggered; 0/200 responses served from stale local cache"

@@ -15,11 +15,11 @@ Set Theme {"name": "Dracula"}
 Set TypingSpeed 10ms
 
 Hide
-Type "mkdir -p /tmp/ddboard-demo && cd /tmp/ddboard-demo && clear" Enter
+Type "rm -rf /tmp/dd-board /tmp/ddboard-demo && mkdir -p /tmp/dd-board && cd /tmp/dd-board && git clone --depth 1 https://github.com/SuperMarioYL/dd-board.git . && npm ci --silent && npm run build --silent && mkdir -p /tmp/ddboard-demo && cd /tmp/ddboard-demo && clear" Enter
 Show
 
 # ---- 1. init：生成会话模板与 MCP 配置片段 --------------------------------
-Type "npx -y dd-board init" Enter
+Type "node /tmp/dd-board/dist/cli.js init" Enter
 Sleep 2500ms
 
 Type "cat .ddboard/session.json" Enter
@@ -33,14 +33,11 @@ Sleep 1500ms
 # 完整工具调用 transcript 见 assets/demo-script.md。
 # 以下用仓库自带的已完成示例会话（合成 bug）继续终端侧演示。
 
-Type "git clone --depth 1 https://github.com/SuperMarioYL/dd-board.git" Enter
-Sleep 3000ms
-
 # ---- 5. validate + render：静态诊断板 ------------------------------------
-Type "npx -y dd-board validate dd-board/examples/session.example.json" Enter
+Type "node /tmp/dd-board/dist/cli.js validate /tmp/dd-board/examples/session.example.json" Enter
 Sleep 1500ms
 
-Type "npx -y dd-board render dd-board/examples/session.example.json" Enter
+Type "node /tmp/dd-board/dist/cli.js render /tmp/dd-board/examples/session.example.json" Enter
 Sleep 1500ms
 
 Type "sed -n '1,40p' board.md" Enter

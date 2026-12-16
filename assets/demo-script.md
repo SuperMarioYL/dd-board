@@ -14,8 +14,8 @@ $ ddboard init
     {
       "mcpServers": {
         "dd-board": {
-          "command": "npx",
-          "args": ["-y", "dd-board", "mcp"]
+          "command": "ddboard",
+          "args": ["mcp"]
         }
       }
     }
@@ -47,14 +47,14 @@ agent → dd-board: propose_hypotheses { hypotheses: [
              expect: "stale price read during refresh" } },
   { id: "h-2", statement: "Redis 连接池耗尽导致详情接口回退到进程内旧缓存",
     probe: { cmd: "node scripts/repro/price-cache-redis-pool.ts --pool-size 1 --fail-on-fallback",
-             expect: "exit code 0" } },
+             expect: "exit code 1" } },
   { id: "h-3", statement: "上游价格服务在发布窗口写入了脏数据（上游访问日志已滚动过期，无法用一条廉价命令区分）",
     probe: null } ] }
 
 dd-board → agent:
 已提交 3 条假设（会话共 3 条）：
 - [h-1] probeable · untested — 探针: `node scripts/repro/price-cache-race.ts --iterations 200 --assert-refresh-order`（expect: stale price read during refresh）
-- [h-2] probeable · untested — 探针: `node scripts/repro/price-cache-redis-pool.ts --pool-size 1 --fail-on-fallback`（expect: exit code 0）
+- [h-2] probeable · untested — 探针: `node scripts/repro/price-cache-redis-pool.ts --pool-size 1 --fail-on-fallback`（expect: exit code 1）
 - [h-3] unprobeable · downgraded-guess（绑不出探针，已自动降级为未验证猜测）
 下一步：record_probe_result 逐条落盘探针判定；unprobeable 假设用 downgrade_hypothesis 降级。
 ```
@@ -80,11 +80,11 @@ dd-board → agent:
 探针证据已落盘：exitCode 1 · 4123ms · 2026-10-12T08:41:07.000Z
 剩余 untested 假设 1 条：h-2
 
-agent → dd-board: record_probe_result { hypothesisId: "h-2", result: { exitCode: 1, durationMs: 2876, at: "2026-10-12T08:47:33.000Z",
+agent → dd-board: record_probe_result { hypothesisId: "h-2", result: { exitCode: 0, durationMs: 2876, at: "2026-10-12T08:47:33.000Z",
   outputSnippet: "redis pool exhausted under load, but in-process fallback never triggered; 0/200 responses served from stale local cache" } }
 dd-board → agent:
-[h-2] verdict: refuted — 按退出码判定：exitCode 1 != 0（expect "exit code 0"）
-探针证据已落盘：exitCode 1 · 2876ms · 2026-10-12T08:47:33.000Z
+[h-2] verdict: refuted — 按退出码判定：exitCode 0 != 1（expect "exit code 1"）
+探针证据已落盘：exitCode 0 · 2876ms · 2026-10-12T08:47:33.000Z
 所有假设均已判定，可以 request_treatment 申请治疗授权。
 
 agent → dd-board: request_treatment { summary: "修复翻新竞态：改为先写后删，避免删除窗口命中旧副本" }
@@ -126,20 +126,24 @@ $ sed -n '1,40p' board.md
 ### [h-1] 缓存翻新采用「先删后写」，并发读在删除窗口命中旧副本
 
 - **判定**: confirmed（已确认）
+- **状态**: probeable
 - **探针**: `node scripts/repro/price-cache-race.ts --iterations 200 --assert-refresh-order`
   - 期望判定: stale price read during refresh
 - **探针结果**: 退出码 1 · 耗时 4123ms · 2026-10-12T08:41:07.000Z
+  - 输出片段:
+
+    ```
+    AssertionError: expected refreshed price after delete, got stale price read during refresh (198/200 iterations)
+    ```
 
 ### [h-2] Redis 连接池耗尽导致详情接口回退到进程内旧缓存
 
 - **判定**: refuted（已排除）
+- **状态**: probeable
 - **探针**: `node scripts/repro/price-cache-redis-pool.ts --pool-size 1 --fail-on-fallback`
-  - 期望判定: exit code 0
-- **探针结果**: 退出码 1 · 耗时 2876ms · 2026-10-12T08:47:33.000Z
-
-### [h-3] 上游价格服务在发布窗口写入了脏数据（上游访问日志已滚动过期，无法用一条廉价命令区分）
-
-- **判定**: downgraded-guess（降级猜测）
+  - 期望判定: exit code 1
+- **探针结果**: 退出码 0 · 耗时 2876ms · 2026-10-12T08:47:33.000Z
+  - 输出片段:
 ````
 
 被排除的 h-2 与降级的 h-3 完整保留在诊断板的「排除分支留痕」里——这就是会话文件作为审计留痕的可读投影。

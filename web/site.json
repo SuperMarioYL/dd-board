@@ -21,7 +21,7 @@
       "en": "DD-Board forces the agent to produce top-N competing root-cause hypotheses before any fix, each bound to the cheapest discriminating probe it can — probes run first, only then is treatment authorized, and a hypothesis that cannot carry a probe is downgraded to an unverified guess. The protocol engine is model-agnostic: you bring the agent, DD-Board holds the protocol state machine, the treatment gate, and the static diagnosis board."
     },
     "href": "#quickstart",
-    "command": "npm i -g dd-board"
+    "command": "npm i -g https://github.com/SuperMarioYL/dd-board/releases/download/v0.3.0/dd-board-0.3.0.tgz"
   },
   "advantages": [
     {
@@ -90,7 +90,7 @@
           "en": "ddboard init creates the .ddboard/session.json session template (single source of truth, plain JSON, git-friendly) and prints this MCP config snippet."
         },
         "command": "node dist/cli.js init",
-        "output": "{\n  \"mcpServers\": {\n    \"dd-board\": {\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"dd-board\", \"mcp\"]\n    }\n  }\n}",
+        "output": "{\n  \"mcpServers\": {\n    \"dd-board\": {\n      \"command\": \"ddboard\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}",
         "image": "/assets/demo-init.svg"
       },
       {
@@ -149,7 +149,7 @@
           "zh": "安装",
           "en": "Install"
         },
-        "code": "npm i -g dd-board\n# 或免安装直跑：npx -y dd-board <命令>"
+        "code": "npm i -g https://github.com/SuperMarioYL/dd-board/releases/download/v0.3.0/dd-board-0.3.0.tgz\n# 或从源码构建：\ngit clone https://github.com/SuperMarioYL/dd-board.git && cd dd-board\nnpm ci && npm run build && npm link"
       },
       {
         "title": {
@@ -163,7 +163,7 @@
           "zh": "接入你的 coding agent",
           "en": "Wire in your coding agent"
         },
-        "code": "{\n  \"mcpServers\": {\n    \"dd-board\": {\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"dd-board\", \"mcp\"]\n    }\n  }\n}"
+        "code": "{\n  \"mcpServers\": {\n    \"dd-board\": {\n      \"command\": \"ddboard\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}"
       },
       {
         "title": {
@@ -263,7 +263,7 @@
           "zh": "ddboard init 打印 MCP 配置片段，粘进 host 配置文件重启会话即可：Claude Code 用项目级 .mcp.json（或 ~/.claude.json 根级 mcpServers），Cline 用 ~/.cline/data/settings/cline_mcp_settings.json。MCP server 以 stdio 运行，由 host 拉起。",
           "en": "ddboard init prints an MCP config snippet — paste it into your host's config file and restart: project-level .mcp.json or root-level mcpServers in ~/.claude.json for Claude Code, ~/.cline/data/settings/cline_mcp_settings.json for Cline. The MCP server runs over stdio, spawned by the host."
         },
-        "code": "{\n  \"mcpServers\": {\n    \"dd-board\": {\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"dd-board\", \"mcp\"]\n    }\n  }\n}"
+        "code": "{\n  \"mcpServers\": {\n    \"dd-board\": {\n      \"command\": \"ddboard\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}"
       },
       {
         "title": {

@@ -12,17 +12,21 @@
  */
 
 import { readFileSync } from "node:fs";
-import { access, writeFile } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { ZodError } from "zod";
 import { renderDiagnosisBoard } from "./board.js";
 import {
+  atomicWriteFile,
   formatSessionIssues,
   loadSessionFromFile,
   saveSessionToFile,
   SESSION_FILE,
+  SESSION_LOCK,
+  withFileLock,
 } from "./session.js";
+import type { DiagnosisSession } from "./schema.js";
 import { main as serveMcp } from "./server.js";
 
 const USAGE = `ddboard — 鉴别诊断协议 CLI：先验证根因假设，再动手修 Bug
@@ -58,8 +62,23 @@ function verdictTally(hypotheses: { verdict: string }[]): string {
 
 async function init(): Promise<void> {
   const file = path.resolve(SESSION_FILE);
-  try {
-    await access(file);
+  let created = false;
+  await withFileLock(path.resolve(SESSION_LOCK), async () => {
+    try {
+      await access(file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw error;
+      }
+      await saveSessionToFile(file, {
+        bug: { title: "", repro: "" },
+        hypotheses: [],
+        treatmentAuthorizedAt: null,
+      });
+      created = true;
+    }
+  });
+  if (!created) {
     fail(
       [
         `已存在会话文件：${file}`,
@@ -67,14 +86,7 @@ async function init(): Promise<void> {
         "重开诊断：删除该文件后重新 init，或直接在 coding agent 里用 start_session 重置。",
       ].join("\n"),
     );
-  } catch {
-    // ENOENT — 没有会话，继续创建
   }
-  await saveSessionToFile(file, {
-    bug: { title: "", repro: "" },
-    hypotheses: [],
-    treatmentAuthorizedAt: null,
-  });
   console.log(
     [
       `已创建会话模板：${file}`,
@@ -85,8 +97,8 @@ async function init(): Promise<void> {
       "    {",
       '      "mcpServers": {',
       '        "dd-board": {',
-      '          "command": "npx",',
-      '          "args": ["-y", "dd-board", "mcp"]',
+      '          "command": "ddboard",',
+      '          "args": ["mcp"]',
       "        }",
       "      }",
       "    }",
@@ -105,16 +117,20 @@ async function init(): Promise<void> {
 // validate — schema + INV-1..INV-5 at the boundary
 // ---------------------------------------------------------------------------
 
-async function validate(file: string): Promise<void> {
-  let session;
+/** Load a session file for a CLI command, printing protocol issues cleanly. */
+async function loadSessionOrFail(file: string): Promise<DiagnosisSession> {
   try {
-    session = await loadSessionFromFile(file);
+    return await loadSessionFromFile(file);
   } catch (error) {
     if (error instanceof ZodError) {
       fail(`${file} 校验失败（协议不变式被破坏）：\n${formatSessionIssues(error)}`);
     }
     fail(error instanceof Error ? error.message : String(error));
   }
+}
+
+async function validate(file: string): Promise<void> {
+  const session = await loadSessionOrFail(file);
   console.log(
     [
       `OK: ${file} 通过协议校验`,
@@ -131,9 +147,12 @@ async function validate(file: string): Promise<void> {
 
 async function render(file: string | undefined): Promise<void> {
   const sessionFile = file ?? SESSION_FILE;
-  const session = await loadSessionFromFile(sessionFile);
+  const session = await loadSessionOrFail(sessionFile);
   const { markdown, html } = renderDiagnosisBoard(session);
-  await Promise.all([writeFile("board.md", markdown, "utf8"), writeFile("board.html", html, "utf8")]);
+  await Promise.all([
+    atomicWriteFile(path.resolve("board.md"), markdown),
+    atomicWriteFile(path.resolve("board.html"), html),
+  ]);
   console.log(
     [
       `已渲染诊断板（来自 ${sessionFile}）：`,

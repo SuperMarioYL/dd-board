@@ -11,7 +11,7 @@
       "label": "initialize a session in an empty project directory",
       "command": "node dist/cli.js init",
       "cwd": "<empty temp directory: /tmp/ddboard-demo>",
-      "output": "已创建会话模板：/private/tmp/ddboard-demo/.ddboard/session.json\n\n下一步：\n  1. 把下面的 MCP 配置片段粘进 coding agent host 的配置文件后重启会话：\n\n    {\n      \"mcpServers\": {\n        \"dd-board\": {\n          \"command\": \"npx\",\n          \"args\": [\"-y\", \"dd-board\", \"mcp\"]\n        }\n      }\n    }\n\n    配置文件位置 — Claude Code：项目级 .mcp.json，或 ~/.claude.json 根级 mcpServers；\n                  Cline：~/.cline/data/settings/cline_mcp_settings.json\n  2. 抛一个真实 bug 给 agent：协议会强制它先 propose_hypotheses（≥2 条假设、各绑区分性探针），\n     逐条 record_probe_result，绑不出探针的假设自动降级 downgraded-guess，\n     全部判定后 request_treatment 才会放行。\n  3. ddboard render  —  渲染静态诊断板 board.md / board.html 核对留痕。\n"
+      "output": "已创建会话模板：/private/tmp/ddboard-demo/.ddboard/session.json\n\n下一步：\n  1. 把下面的 MCP 配置片段粘进 coding agent host 的配置文件后重启会话：\n\n    {\n      \"mcpServers\": {\n        \"dd-board\": {\n          \"command\": \"ddboard\",\n          \"args\": [\"mcp\"]\n        }\n      }\n    }\n\n    配置文件位置 — Claude Code：项目级 .mcp.json，或 ~/.claude.json 根级 mcpServers；\n                  Cline：~/.cline/data/settings/cline_mcp_settings.json\n  2. 抛一个真实 bug 给 agent：协议会强制它先 propose_hypotheses（≥2 条假设、各绑区分性探针），\n     逐条 record_probe_result，绑不出探针的假设自动降级 downgraded-guess，\n     全部判定后 request_treatment 才会放行。\n  3. ddboard render  —  渲染静态诊断板 board.md / board.html 核对留痕。\n"
     },
     {
       "label": "validate the shipped example session",

@@ -63,11 +63,11 @@ export async function loadSessionFromFile(filePath: string): Promise<DiagnosisSe
 }
 
 /**
- * Write a JSON file atomically: serialize into a unique temp file in the same
+ * Write a text file atomically: serialize into a unique temp file in the same
  * directory, fsync it, then rename it over the destination. The previous valid
  * file stays intact if any step fails, and the temp file is always cleaned up.
  */
-export async function atomicWriteJson(filePath: string, value: unknown): Promise<void> {
+export async function atomicWriteFile(filePath: string, data: string): Promise<void> {
   const directory = path.dirname(filePath);
   await mkdir(directory, { recursive: true });
   const tempFile = path.join(
@@ -77,7 +77,7 @@ export async function atomicWriteJson(filePath: string, value: unknown): Promise
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
     handle = await open(tempFile, "wx");
-    await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`, "utf8");
+    await handle.writeFile(data, "utf8");
     await handle.sync();
     await handle.close();
     handle = undefined;
@@ -97,6 +97,11 @@ export async function atomicWriteJson(filePath: string, value: unknown): Promise
     }
     throw error;
   }
+}
+
+/** Persist pretty-printed JSON with a trailing newline through the atomic writer. */
+export async function atomicWriteJson(filePath: string, value: unknown): Promise<void> {
+  await atomicWriteFile(filePath, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 /**
