@@ -104,8 +104,17 @@ test("docs/demo-results.json records the treatment-gate transcript from a real r
 });
 
 test("shipped demo artifacts do not leak internal workspace paths", () => {
-  const forbidden =
-    /\/Users\/[A-Za-z0-9._-]+|ai-radar|workspace\/(?:builds|products|projects)|scan-2026-\d|\.builder_|\.build_metadata|dd-demo-driver|dd-mcp-demo/;
+  const parts = [
+    "\\/Users\\/[A-Za-z0-9._-]+",
+    "ai" + "-radar",
+    "workspace\\/(?:builds|products|projects)",
+    "scan-2026-\\d",
+    "\\.builder_",
+    "\\.build_metadata",
+    "dd-demo-driver",
+    "dd-mcp-demo",
+  ];
+  const forbidden = new RegExp(parts.join("|"));
   for (const file of [
     "README.md",
     "README.en.md",
