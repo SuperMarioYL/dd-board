@@ -20,6 +20,7 @@ export const PROBE_TIMEOUT_MS = 30_000;
 
 /** Cap the persisted output snippet so session files stay reviewable. */
 const MAX_OUTPUT_CHARS = 4_000;
+const TRUNCATION_MARKER = "\n…（输出片段已截断）";
 
 export interface ProbeRun {
   /** Evidence to persist via record_probe_result / saveSessionToFile. */
@@ -31,9 +32,40 @@ export interface ProbeRun {
 }
 
 /**
+ * Build the persisted output snippet. Judging always happens on the full raw
+ * output; only persistence is capped. When a substring expect would fall past
+ * the cap, keep a window centered on the match so the stored evidence
+ * re-judges to the same verdict through record_probe_result.
+ */
+function buildOutputSnippet(output: string, expect: string): string | undefined {
+  const trimmed = output.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  if (trimmed.length <= MAX_OUTPUT_CHARS) {
+    return trimmed;
+  }
+  const expectTrimmed = expect.trim();
+  const isExitCodeExpect = /^exit code \d+$/i.test(expectTrimmed);
+  if (expectTrimmed.length > 0 && !isExitCodeExpect && expect.length <= MAX_OUTPUT_CHARS) {
+    const matchIndex = output.indexOf(expect);
+    if (matchIndex >= 0) {
+      const padding = Math.floor((MAX_OUTPUT_CHARS - expect.length) / 2);
+      const start = Math.max(
+        0,
+        Math.min(matchIndex - padding, output.length - MAX_OUTPUT_CHARS),
+      );
+      return `${output.slice(start, start + MAX_OUTPUT_CHARS)}${TRUNCATION_MARKER}`;
+    }
+  }
+  return `${trimmed.slice(0, MAX_OUTPUT_CHARS)}${TRUNCATION_MARKER}`;
+}
+
+/**
  * Run one probe and judge it. Throws a clear error when the probe exceeds
- * timeoutMs (a timed-out probe records no verdict — the hypothesis stays
- * untested until a cheaper probe or a downgrade settles it).
+ * timeoutMs, is terminated by a signal, or overflows the output buffer: those
+ * runs have no numeric exit code and record no verdict — the hypothesis stays
+ * untested until a cheaper probe or a downgrade settles it.
  */
 export async function runProbe(
   probe: Probe,
@@ -52,7 +84,8 @@ export async function runProbe(
     output = stdout + stderr;
   } catch (error) {
     const err = error as Error & {
-      code?: number | string;
+      code?: number | string | null;
+      signal?: string | null;
       killed?: boolean;
       stdout?: string;
       stderr?: string;
@@ -62,24 +95,35 @@ export async function runProbe(
         `探针超时被终止（上限 ${timeoutMs}ms）：${probe.cmd} —— 探针必须是最廉价的机器可判定命令，请换更小的探针或降级该假设`,
       );
     }
-    exitCode = typeof err.code === "number" ? err.code : 1;
+    if (typeof err.code !== "number") {
+      const cause = [
+        err.signal ? `signal ${err.signal}` : null,
+        err.code ? `code ${err.code}` : null,
+      ]
+        .filter((part): part is string => part !== null)
+        .join(", ");
+      throw new Error(
+        `探针执行失败（未记录判定）：${probe.cmd} —— ${cause || "no numeric exit code"}；进程被信号终止或输出超出缓冲区上限时不产生退出码，请换更小的探针或降级该假设`,
+      );
+    }
+    exitCode = err.code;
     output = (err.stdout ?? "") + (err.stderr ?? "");
   }
   const durationMs = Math.max(0, Date.now() - startedAt);
-  const snippet = output.trim();
+  const at = new Date().toISOString();
+  // Judge on the full raw output — the persistence cap must not change the verdict.
+  const { verdict, basis } = judgeProbe(probe, {
+    exitCode,
+    durationMs,
+    at,
+    outputSnippet: output,
+  });
+  const outputSnippet = buildOutputSnippet(output, probe.expect);
   const result: ProbeResult = {
     exitCode,
     durationMs,
-    at: new Date().toISOString(),
-    ...(snippet.length > 0
-      ? {
-          outputSnippet:
-            snippet.length > MAX_OUTPUT_CHARS
-              ? `${snippet.slice(0, MAX_OUTPUT_CHARS)}\n…（输出片段已截断）`
-              : snippet,
-        }
-      : {}),
+    at,
+    ...(outputSnippet !== undefined ? { outputSnippet } : {}),
   };
-  const { verdict, basis } = judgeProbe(probe, result);
   return { result, verdict, basis };
 }

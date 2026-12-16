@@ -29,7 +29,7 @@ const USAGE = `ddboard — 鉴别诊断协议 CLI：先验证根因假设，再�
 
 用法:
   ddboard init                 在当前目录创建 .ddboard/session.json 会话模板，并打印 MCP 配置片段
-  ddboard validate <file>      校验会话文件（字段定义 + INV-1 治疗授权门 + INV-2 降级规则）
+  ddboard validate <file>      校验会话文件（字段定义 + INV-1 至 INV-5，含治疗授权门、降级规则、证据绑定、id 唯一与两条假设下限）
   ddboard render [file]        渲染静态诊断板 board.md / board.html 到当前目录（默认 .ddboard/session.json）
   ddboard mcp                  以 stdio 启动 MCP server（供 coding agent 的 host 拉起）
   ddboard --version, -v        打印版本
@@ -102,7 +102,7 @@ async function init(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// validate — schema + INV-1 / INV-2 at the boundary
+// validate — schema + INV-1..INV-5 at the boundary
 // ---------------------------------------------------------------------------
 
 async function validate(file: string): Promise<void> {

@@ -75,8 +75,8 @@
       "en": "Real commands, real output"
     },
     "note": {
-      "zh": "以下命令与输出取自 dd-board v0.2.0 的实际运行（长输出为节选）；示例会话使用合成 bug 数据。完整流程 transcript 见仓库 assets/demo-script.md。",
-      "en": "The commands and output below come from actual runs of dd-board v0.2.0 (long output excerpted); the example session uses a synthetic bug. A full walkthrough transcript ships at assets/demo-script.md."
+      "zh": "以下命令与输出取自 dd-board v0.3.0 的实际运行（长输出为节选）；示例会话使用合成 bug 数据。完整流程 transcript 见仓库 assets/demo-script.md。",
+      "en": "The commands and output below come from actual runs of dd-board v0.3.0 (long output excerpted); the example session uses a synthetic bug. A full walkthrough transcript ships at assets/demo-script.md."
     },
     "source": "https://github.com/SuperMarioYL/dd-board",
     "steps": [
@@ -183,8 +183,8 @@
   },
   "limitations": [
     {
-      "zh": "v0.2 只渲染静态诊断板（board.md / board.html）——没有实时 Web 看板，也不做任何服务端托管。",
-      "en": "v0.2 renders static boards only (board.md / board.html) — no live web board and no server-side hosting."
+      "zh": "v0.3 只渲染静态诊断板（board.md / board.html）——没有实时 Web 看板，也不做任何服务端托管。",
+      "en": "v0.3 renders static boards only (board.md / board.html) — no live web board and no server-side hosting."
     },
     {
       "zh": "不做自动根因分析、不内置任何模型——协议引擎模型无关，agent 由用户自带。",
@@ -286,7 +286,7 @@
   },
   "meta": {
     "content_version": "2",
-    "source_version": "v0.2.0",
+    "source_version": "v0.3.0",
     "visual_profile": "neon-particle",
     "web_factory_ref": "03e7ec8a416f868b847d13b3023bf7d1215db767"
   }

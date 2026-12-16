@@ -8,7 +8,8 @@
  *
  * The treatment gate (request_treatment) refuses with the untested-hypothesis
  * gap list while any hypothesis still has verdict "untested" (INV-1), and
- * unprobeable hypotheses must be downgraded before the gate opens (INV-2).
+ * unprobeable hypotheses must be downgraded before the gate opens (INV-2),
+ * and sessions must carry at least two competing hypotheses (INV-5).
  *
  * .ddboard/session.json is the single source of truth. Every read goes through
  * parseSession (invariants enforced at the boundary) and every write is
@@ -18,7 +19,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -34,6 +35,7 @@ import {
   type Probe,
   type ProbeResult,
 } from "./schema.js";
+import { atomicWriteJson, SESSION_LOCK, withFileLock } from "./session.js";
 
 const SESSION_FILE = path.join(".ddboard", "session.json");
 
@@ -51,8 +53,8 @@ function sessionFilePath(): string {
 }
 
 /**
- * Load the session, enforcing the schema and both invariants (INV-1, INV-2) at
- * the boundary. Domain errors carry actionable guidance for the agent.
+ * Load the session, enforcing the schema and protocol invariants at the
+ * boundary. Domain errors carry actionable guidance for the agent.
  */
 async function loadSession(): Promise<DiagnosisSession> {
   let raw: string;
@@ -85,12 +87,10 @@ async function loadSession(): Promise<DiagnosisSession> {
   }
 }
 
-/** Validate against the zod schema before every persist, then write atomically-shaped JSON. */
+/** Validate against the zod schema before every persist, then write atomically. */
 async function saveSession(session: DiagnosisSession): Promise<void> {
   parseSession(session);
-  const file = sessionFilePath();
-  await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, `${JSON.stringify(session, null, 2)}\n`, "utf8");
+  await atomicWriteJson(sessionFilePath(), session);
 }
 
 /**
@@ -101,12 +101,16 @@ async function saveSession(session: DiagnosisSession): Promise<void> {
  * load → mutate → save cycle. Two overlapping cycles each load the same
  * snapshot, so the later write would silently revert the earlier verdict,
  * evidence and timestamp. Each tool handler runs its whole cycle inside this
- * queue, so a call always sees the state its predecessor persisted.
+ * queue, so a call always sees the state its predecessor persisted. The
+ * queue only serializes one Node process; the file lock serializes separate
+ * MCP server processes sharing the same project directory.
  */
 let sessionQueue: Promise<unknown> = Promise.resolve();
 
 function withSessionLock<T>(task: () => Promise<T>): Promise<T> {
-  const run = sessionQueue.then(task);
+  const run = sessionQueue.then(() =>
+    withFileLock(path.join(process.cwd(), SESSION_LOCK), task),
+  );
   sessionQueue = run.then(
     () => undefined,
     () => undefined,
@@ -131,7 +135,14 @@ export function judgeProbe(
   probe: Probe,
   result: ProbeResult,
 ): { verdict: "confirmed" | "refuted"; basis: string } {
-  const exitCodeExpect = /^exit code (\d+)$/i.exec(probe.expect.trim());
+  const expect = probe.expect.trim();
+  if (expect.length === 0) {
+    return {
+      verdict: "refuted",
+      basis: 'expect 为空白字符串，无法作为区分性判定依据（按 refuted 处理）',
+    };
+  }
+  const exitCodeExpect = /^exit code (\d+)$/i.exec(expect);
   if (exitCodeExpect) {
     const matched = result.exitCode === Number(exitCodeExpect[1]);
     return {
@@ -155,7 +166,7 @@ export function judgeProbe(
 
 export function createDBoardServer(): McpServer {
   const server = new McpServer(
-    { name: "dd-board", version: "0.2.0" },
+    { name: "dd-board", version: "0.3.0" },
     {
       instructions:
         "鉴别诊断协议：修 bug 前先 start_session 登记问题；propose_hypotheses 提交至少 2 条根因假设（top-N 默认 N=3）并各绑一条区分性探针；逐条 record_probe_result 取得 confirmed/refuted，绑不出探针的假设用 downgrade_hypothesis 降级为未验证猜测；全部判定后才能 request_treatment 申请治疗授权，动手修复。",
@@ -217,6 +228,13 @@ export function createDBoardServer(): McpServer {
           throw new Error(
             `协议最少要求 2 条根因假设（top-N 默认 N=3），只收到 ${hypotheses.length} 条`,
           );
+        }
+        for (const { id, probe } of hypotheses) {
+          if (probe !== null && (probe.cmd.trim().length === 0 || probe.expect.trim().length === 0)) {
+            throw new Error(
+              `假设 ${id} 的探针不能留空：cmd 与 expect 都必须是非空白字符串（空白 expect 会匹配任意输出，不能作为区分性证据）`,
+            );
+          }
         }
         const knownIds = new Set(session.hypotheses.map((hypothesis) => hypothesis.id));
         for (const { id } of hypotheses) {
@@ -346,9 +364,9 @@ export function createDBoardServer(): McpServer {
         if (session.treatmentAuthorizedAt !== null) {
           return textResult(`治疗已于 ${session.treatmentAuthorizedAt} 授权，无需重复申请。`);
         }
-        if (session.hypotheses.length === 0) {
+        if (session.hypotheses.length < 2) {
           throw new Error(
-            "治疗授权被拒绝：会话中没有任何假设——协议要求先 propose_hypotheses（至少 2 条）再申请治疗",
+            `治疗授权被拒绝：会话中只有 ${session.hypotheses.length} 条假设——协议最少要求 2 条相互竞争的根因假设（top-N 默认 N=3），先 propose_hypotheses 再申请治疗`,
           );
         }
         const untested = session.hypotheses.filter((h) => h.verdict === "untested");

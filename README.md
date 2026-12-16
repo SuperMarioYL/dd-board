@@ -60,12 +60,13 @@ Coding Agent 修 Bug 最贵的浪费，是 Agent 从不确立根因就连环试�
 | `downgrade_hypothesis` | 把绑不出（或跑不出）探针的假设显式降级为未验证猜测 |
 | `request_treatment` | **治疗授权门**：存在 untested 活假设时拒绝并返回缺口清单 |
 
-**四条协议不变式**（由 zod schema 在会话读写边界强制）：
+**五条协议不变式**（由 zod schema 在会话读写边界强制）：
 
 - **INV-1 治疗授权门**：`treatmentAuthorizedAt` 非 null 时，每个非降级假设的 verdict 必须属于 {confirmed, refuted}——存在 untested 假设，治疗请求就被拒绝。
 - **INV-2 显式降级**：unprobeable 假设必须标记 `downgraded-guess`，不允许留在上下文里冒充已验证事实。
 - **INV-3 证据绑定**：`confirmed` / `refuted` 判定必须同时落盘其探针 `result`（exitCode、durationMs、时间戳），反之 `result` 只能出现在已判定的假设上——留痕是判定级 + 证据级，任何一半都不能单独存在。
 - **INV-4 id 唯一**：假设 id 在会话内唯一，诊断板与缺口清单都按 id 引用同一条假设。
+- **INV-5 假设数量下限**：会话要么是 0 条假设的初始化模板，要么至少有 2 条相互竞争的假设；只有 1 条假设的会话会被校验与治疗授权门拒绝。
 
 ## 快速开始
 
@@ -151,7 +152,7 @@ CLI（`ddboard`）：
 | 命令 | 作用 |
 | --- | --- |
 | `ddboard init` | 创建 `.ddboard/session.json` 会话模板并打印 MCP 配置片段 |
-| `ddboard validate <file>` | 按 schema + INV-1/INV-2 校验会话文件，失败时逐条打印 zod issues 并以非零码退出 |
+| `ddboard validate <file>` | 按 schema + INV-1 至 INV-5 校验会话文件，失败时逐条打印 zod issues 并以非零码退出 |
 | `ddboard render [file]` | 渲染静态诊断板 `board.md` / `board.html` 到当前目录 |
 | `ddboard mcp` | 以 stdio 启动 MCP server（供 host 拉起） |
 
@@ -176,7 +177,7 @@ CLI（`ddboard`）：
 
 「可审计留痕」的口径为**判定级 + 证据级**：每个跑过的探针落盘 verdict 与 result（exitCode、durationMs、时间戳、可选输出片段）。完整示例见 [examples/session.example.json](./examples/session.example.json)。
 
-当前边界（v0.2）：只渲染静态文件，没有实时 Web 看板；不做自动根因分析、不内置任何模型——协议引擎模型无关，agent 由你自带；探针由 agent 在 host 侧执行并回报结果。
+当前边界（v0.3）：只渲染静态文件，没有实时 Web 看板；不做自动根因分析、不内置任何模型——协议引擎模型无关，agent 由你自带；探针由 agent 在 host 侧执行并回报结果。
 
 ## 配置
 
@@ -184,17 +185,20 @@ CLI（`ddboard`）：
 
 - 会话文件固定在项目根的 `.ddboard/session.json`；MCP server 以 host 的启动目录为项目根。
 - `ddboard render` 把 `board.md` / `board.html` 写到当前目录。
-- 探针判定语义：`expect` 为 `exit code N` 时按退出码判定，否则按输出片段包含判定（SPEC §4）。
+- 探针判定语义：`expect` 为 `exit code N` 时按退出码判定，否则按输出片段包含判定（SPEC §4）；空白 `expect` 一律判 `refuted`，`cmd` / `expect` 去空白后必须非空。
+- 参考 runner（`src/probes.ts`）用完整输出判定，仅在落盘时截断 `outputSnippet` 并保留命中区；被信号终止或超缓冲区的探针报错、不合成退出码。
+- 会话写入为临时文件 + fsync + 原子 rename，读改写周期由进程内队列与 `.ddboard/session.lock` 跨进程锁串行化。
 - 运行时要求 Node.js >= 22。
 
 ## Roadmap
 
-**已实现（0.2.0）**
+**已实现（0.3.0）**
 
-- 鉴别诊断协议 SPEC 定稿 + zod 会话 schema（INV-1/INV-2）
+- 鉴别诊断协议 SPEC 定稿 + zod 会话 schema（INV-1 至 INV-5）
 - MCP server 五工具 + 治疗授权门
 - CLI `init` / `validate` / `render` 与静态诊断板 board.md / board.html
 - 0.2.0 修正：并发 tool 调用不再丢判定（读改写串行化）；`validate` 拒绝「判定无证据」与重复 id（INV-3/INV-4）
+- 0.3.0 修正：拒绝空白探针与空白 expect；会话写入原子化；跨进程会话锁；探针按完整输出判定并在落盘快照保留命中区；治疗授权门强制两条假设下限（INV-5）；被信号终止/超缓冲区的探针不再伪造退出码
 
 **计划中（可能调整）**
 

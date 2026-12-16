@@ -1,17 +1,22 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { judgeProbe } from "../dist/server.js";
+import { loadSessionFromFile, saveSessionToFile } from "../dist/session.js";
 
 // 与 board.test.ts 相同约定：先 npm run build，再 node --test。
 // 每个用例把编译产物 dist/server.js 作为真实 stdio MCP server 拉起，
 // 用 SDK client 走完整协议（脚本化 MCP client demo，即 m2 里程碑的验收路径）。
 const SERVER_ENTRY = fileURLToPath(new URL("../dist/server.js", import.meta.url));
+const execFileAsync = promisify(execFile);
 
 const BUG = {
   title: "checkout 500 on empty cart",
@@ -35,11 +40,12 @@ type RawSession = {
 /** Spawn dist/server.js in a temp cwd and run `run` against it as an MCP client. */
 async function withServer(
   run: (client: Client, dir: string) => Promise<void>,
+  options?: { command: string; args: string[] },
 ): Promise<void> {
   const dir = await mkdtemp(path.join(tmpdir(), "ddboard-server-test-"));
   const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [SERVER_ENTRY],
+    command: options?.command ?? process.execPath,
+    args: options?.args ?? [SERVER_ENTRY],
     cwd: dir,
     stderr: "pipe",
   });
@@ -260,49 +266,56 @@ test("hypotheses without a runnable probe must be downgraded before treatment is
   });
 });
 
-test("parallel record_probe_result calls both persist — no lost verdicts", async () => {
+test("parallel record_probe_result calls both persist — no lost verdicts (5/5 trials)", async () => {
   await withServer(async (client, dir) => {
-    await call(client, "start_session", { bug: BUG });
-    await call(client, "propose_hypotheses", {
-      hypotheses: [
-        {
-          id: "h-1",
-          statement: "空购物车触发除零",
-          probe: { cmd: "npm test -- cart.empty", expect: "exit code 0" },
-        },
-        {
-          id: "h-2",
-          statement: "缓存击穿导致空指针",
-          probe: { cmd: "grep -rn cache src/cart.ts", expect: "exit code 1" },
-        },
-      ],
-    });
+    for (let trial = 0; trial < 5; trial += 1) {
+      await call(client, "start_session", { bug: BUG });
+      await call(client, "propose_hypotheses", {
+        hypotheses: [
+          {
+            id: "h-1",
+            statement: "空购物车触发除零",
+            probe: { cmd: "npm test -- cart.empty", expect: "exit code 0" },
+          },
+          {
+            id: "h-2",
+            statement: "缓存击穿导致空指针",
+            probe: { cmd: "grep -rn cache src/cart.ts", expect: "exit code 1" },
+          },
+        ],
+      });
 
-    // MCP host 会并行发起 tool 调用：两次 record_probe_result 同时出发
-    const [first, second] = await Promise.all([
-      call(client, "record_probe_result", {
-        hypothesisId: "h-1",
-        result: { exitCode: 0, durationMs: 42, at: "2026-10-12T08:00:00.000Z" },
-      }),
-      call(client, "record_probe_result", {
-        hypothesisId: "h-2",
-        result: { exitCode: 0, durationMs: 12, at: "2026-10-12T08:01:00.000Z" },
-      }),
-    ]);
-    assert.notEqual(first.isError, true);
-    assert.notEqual(second.isError, true);
+      // MCP host 会并行发起 tool 调用：两次 record_probe_result 同时出发
+      const [first, second] = await Promise.all([
+        call(client, "record_probe_result", {
+          hypothesisId: "h-1",
+          result: { exitCode: 0, durationMs: 42, at: "2026-10-12T08:00:00.000Z" },
+        }),
+        call(client, "record_probe_result", {
+          hypothesisId: "h-2",
+          result: { exitCode: 0, durationMs: 12, at: "2026-10-12T08:01:00.000Z" },
+        }),
+      ]);
+      assert.notEqual(first.isError, true);
+      assert.notEqual(second.isError, true);
 
-    // 会话文件是单一事实源：两条判定与证据都必须落盘（读改写已串行化）
-    const session = await readSession(dir);
-    assert.deepEqual(
-      session.hypotheses.map((h) => [h.id, h.verdict, h.result !== null]),
-      [
-        ["h-1", "confirmed", true],
-        ["h-2", "refuted", true],
-      ],
-    );
-    assert.equal(session.hypotheses[0]?.result?.durationMs, 42);
-    assert.equal(session.hypotheses[1]?.result?.durationMs, 12);
+      // 会话文件是单一事实源：两条判定与证据都必须落盘（读改写已串行化）
+      const session = await readSession(dir);
+      assert.deepEqual(
+        session.hypotheses.map((h) => [h.id, h.verdict, h.result !== null]),
+        [
+          ["h-1", "confirmed", true],
+          ["h-2", "refuted", true],
+        ],
+        `trial ${trial}`,
+      );
+      assert.equal(session.hypotheses[0]?.result?.durationMs, 42);
+      assert.equal(session.hypotheses[1]?.result?.durationMs, 12);
+
+      // 成功写入后不留下临时文件或锁目录
+      const entries = await readdir(path.join(dir, ".ddboard"));
+      assert.deepEqual(entries, ["session.json"], `trial ${trial}: ${entries.join(", ")}`);
+    }
   });
 });
 
@@ -373,4 +386,311 @@ test("protocol minimums and audit-trail guards reject with clear errors", async 
     assert.equal(downgradeJudged.isError, true);
     assert.match(textOf(downgradeJudged), /判定是留痕/);
   });
+});
+
+
+test("propose_hypotheses rejects blank probe fields without touching the session", async () => {
+  await withServer(async (client, dir) => {
+    await call(client, "start_session", { bug: BUG });
+    await call(client, "propose_hypotheses", {
+      hypotheses: [
+        {
+          id: "h-1",
+          statement: "空购物车触发除零",
+          probe: { cmd: "npm test -- cart.empty", expect: "exit code 0" },
+        },
+        {
+          id: "h-2",
+          statement: "缓存击穿导致空指针",
+          probe: { cmd: "grep -rn cache src/cart.ts", expect: "exit code 1" },
+        },
+      ],
+    });
+    const sessionFile = path.join(dir, ".ddboard", "session.json");
+    const before = await readFile(sessionFile, "utf8");
+
+    const badCases = [
+      { cmd: "echo hi", expect: "" },
+      { cmd: "echo hi", expect: "   " },
+      { cmd: "", expect: "exit code 0" },
+      { cmd: "   ", expect: "exit code 0" },
+    ];
+    for (const [index, badProbe] of badCases.entries()) {
+      const rejected = await call(client, "propose_hypotheses", {
+        hypotheses: [
+          { id: `h-bad-${index}`, statement: "空白探针", probe: badProbe },
+          { id: "h-3", statement: "上游网关抖动", probe: null },
+        ],
+      });
+      assert.equal(rejected.isError, true, `blank probe case ${index}`);
+      assert.equal(await readFile(sessionFile, "utf8"), before, `session unchanged for case ${index}`);
+      assert.equal((await readSession(dir)).hypotheses.length, 2);
+    }
+  });
+});
+
+test("judgeProbe never confirms a blank expect and keeps non-blank controls", () => {
+  const result = (outputSnippet: string) => ({
+    exitCode: 0,
+    durationMs: 1,
+    at: "2026-10-12T08:00:00.000Z",
+    outputSnippet,
+  });
+  for (const expect of ["", "   "]) {
+    for (const outputSnippet of ["anything", "", "a   b"]) {
+      const judged = judgeProbe({ cmd: "echo x", expect }, result(outputSnippet));
+      assert.equal(judged.verdict, "refuted", `expect=${JSON.stringify(expect)} output=${JSON.stringify(outputSnippet)}`);
+      assert.ok(judged.basis.trim().length > 0);
+    }
+  }
+  assert.equal(judgeProbe({ cmd: "echo x", expect: "hi" }, result("unrelated-output")).verdict, "refuted");
+  assert.equal(judgeProbe({ cmd: "echo x", expect: "hi" }, result("hi")).verdict, "confirmed");
+});
+
+test("request_treatment enforces the two-hypothesis minimum and keeps the gate closed", async () => {
+  await withServer(async (client, dir) => {
+    const sessionFile = path.join(dir, ".ddboard", "session.json");
+    await mkdir(path.dirname(sessionFile), { recursive: true });
+
+    const judged = (id: string, verdict: "confirmed" | "refuted") => ({
+      id,
+      statement: `${id} statement`,
+      probe: { cmd: "true", expect: "exit code 0" },
+      status: "probeable",
+      verdict,
+      result: { exitCode: 0, durationMs: 1, at: "2026-10-12T08:00:00.000Z" },
+    });
+
+    await writeFile(
+      sessionFile,
+      JSON.stringify({
+        bug: BUG,
+        hypotheses: [judged("h-1", "confirmed")],
+        treatmentAuthorizedAt: null,
+      }),
+    );
+    const one = await call(client, "request_treatment", { summary: "修掉唯一一条" });
+    assert.equal(one.isError, true);
+    assert.match(textOf(one), /最少要求 2 条/);
+    assert.equal((await readSession(dir)).treatmentAuthorizedAt, null);
+
+    // 0 条假设的模板仍然拒绝治疗
+    await writeFile(
+      sessionFile,
+      JSON.stringify({ bug: BUG, hypotheses: [], treatmentAuthorizedAt: null }),
+    );
+    const zero = await call(client, "request_treatment", { summary: "空会话" });
+    assert.equal(zero.isError, true);
+    assert.match(textOf(zero), /最少要求 2 条/);
+    assert.equal((await readSession(dir)).treatmentAuthorizedAt, null);
+
+    // 2 条已判定假设照常放行
+    await writeFile(
+      sessionFile,
+      JSON.stringify({
+        bug: BUG,
+        hypotheses: [judged("h-1", "confirmed"), judged("h-2", "refuted")],
+        treatmentAuthorizedAt: null,
+      }),
+    );
+    const two = await call(client, "request_treatment", { summary: "修复已验证根因" });
+    assert.notEqual(two.isError, true);
+    assert.match(textOf(two), /治疗已授权/);
+    assert.ok((await readSession(dir)).treatmentAuthorizedAt !== null);
+  });
+});
+
+test("saveSessionToFile writes atomically and preserves the prior session on failure", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "ddboard-atomic-test-"));
+  try {
+    const sessionFile = path.join(dir, ".ddboard", "session.json");
+    const initial = {
+      bug: { title: "keep me", repro: "y" },
+      hypotheses: [
+        {
+          id: "h-1",
+          statement: "a",
+          probe: { cmd: "true", expect: "exit code 0" },
+          status: "probeable",
+          verdict: "confirmed",
+          result: { exitCode: 0, durationMs: 1, at: "2026-10-12T08:00:00.000Z" },
+        },
+        {
+          id: "h-2",
+          statement: "b",
+          probe: { cmd: "false", expect: "exit code 0" },
+          status: "probeable",
+          verdict: "refuted",
+          result: { exitCode: 1, durationMs: 1, at: "2026-10-12T08:01:00.000Z" },
+        },
+      ],
+      treatmentAuthorizedAt: "2026-10-12T09:00:00.000Z",
+    };
+    await saveSessionToFile(sessionFile, initial);
+    assert.deepEqual(await readdir(path.dirname(sessionFile)), ["session.json"]);
+    const before = await readFile(sessionFile, "utf8");
+    assert.deepEqual(await loadSessionFromFile(sessionFile), initial);
+
+    // 子进程在 16-block RLIMIT_FSIZE 下写一个巨大的合法会话：写入中途 EFBIG
+    const sessionModuleUrl = new URL("../dist/session.js", import.meta.url).href;
+    const scriptPath = path.join(dir, "writer-failure.mjs");
+    await writeFile(
+      scriptPath,
+      `
+const { saveSessionToFile } = await import(${JSON.stringify(sessionModuleUrl)});
+const session = {
+  bug: { title: "huge", repro: "y" },
+  hypotheses: [
+    { id: "h-1", statement: "a".repeat(100000), probe: null, status: "unprobeable", verdict: "downgraded-guess", result: null },
+    { id: "h-2", statement: "b", probe: null, status: "unprobeable", verdict: "downgraded-guess", result: null }
+  ],
+  treatmentAuthorizedAt: null
+};
+try {
+  await saveSessionToFile(process.argv[2], session);
+  console.log("WROTE");
+} catch (error) {
+  console.log("FAILED:" + (error && error.code ? error.code : String(error)));
+}
+`,
+    );
+    const { stdout } = await execFileAsync(
+      "/bin/sh",
+      [
+        "-c",
+        'ulimit -f 16; exec "$1" "$2" "$3"',
+        "sh",
+        process.execPath,
+        scriptPath,
+        sessionFile,
+      ],
+      { cwd: dir },
+    );
+    assert.match(stdout, /FAILED:EFBIG/);
+    assert.equal(await readFile(sessionFile, "utf8"), before, "prior session stays byte-for-byte intact");
+    assert.deepEqual(await loadSessionFromFile(sessionFile), initial);
+    assert.deepEqual(await readdir(path.dirname(sessionFile)), ["session.json"], "temp file cleaned up");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a failed MCP session write leaves the prior session readable", async () => {
+  const shell = "/bin/sh";
+  const args = [
+    "-c",
+    'ulimit -f 16; exec "$1" "$2"',
+    "sh",
+    process.execPath,
+    SERVER_ENTRY,
+  ];
+  await withServer(
+    async (client, dir) => {
+      const started = await call(client, "start_session", { bug: BUG });
+      assert.notEqual(started.isError, true);
+      const sessionFile = path.join(dir, ".ddboard", "session.json");
+      const before = await readFile(sessionFile, "utf8");
+
+      const failed = await call(client, "propose_hypotheses", {
+        hypotheses: [
+          {
+            id: "h-1",
+            statement: "x".repeat(100000),
+            probe: { cmd: "echo hi", expect: "exit code 0" },
+          },
+          {
+            id: "h-2",
+            statement: "缓存击穿导致空指针",
+            probe: { cmd: "grep -rn cache src/cart.ts", expect: "exit code 1" },
+          },
+        ],
+      });
+      assert.equal(failed.isError, true);
+      assert.equal(await readFile(sessionFile, "utf8"), before, "session file untouched after failed write");
+      assert.deepEqual(await readdir(path.join(dir, ".ddboard")), ["session.json"]);
+
+      // 后续 MCP 请求仍读到先前的合法会话，而不是「不是合法 JSON」
+      const recovered = await call(client, "propose_hypotheses", {
+        hypotheses: [
+          {
+            id: "h-1",
+            statement: "空购物车触发除零",
+            probe: { cmd: "npm test -- cart.empty", expect: "exit code 0" },
+          },
+          {
+            id: "h-2",
+            statement: "缓存击穿导致空指针",
+            probe: { cmd: "grep -rn cache src/cart.ts", expect: "exit code 1" },
+          },
+        ],
+      });
+      assert.notEqual(recovered.isError, true, textOf(recovered));
+      const session = await readSession(dir);
+      assert.equal(session.bug.title, BUG.title);
+      assert.equal(session.hypotheses.length, 2);
+    },
+    { command: shell, args },
+  );
+});
+
+test("two MCP server processes sharing one project persist both verdicts (20/20 trials)", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "ddboard-cross-process-"));
+  const connect = async (): Promise<Client> => {
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [SERVER_ENTRY],
+      cwd: dir,
+      stderr: "pipe",
+    });
+    const client = new Client({ name: "dd-board-test", version: "0.0.0" });
+    await client.connect(transport);
+    return client;
+  };
+  const clientA = await connect();
+  const clientB = await connect();
+  try {
+    for (let trial = 0; trial < 20; trial += 1) {
+      await call(clientA, "start_session", { bug: BUG });
+      await call(clientA, "propose_hypotheses", {
+        hypotheses: [
+          {
+            id: "h-1",
+            statement: "空购物车触发除零",
+            probe: { cmd: "npm test -- cart.empty", expect: "exit code 0" },
+          },
+          {
+            id: "h-2",
+            statement: "缓存击穿导致空指针",
+            probe: { cmd: "grep -rn cache src/cart.ts", expect: "exit code 1" },
+          },
+        ],
+      });
+      const [first, second] = await Promise.all([
+        call(clientA, "record_probe_result", {
+          hypothesisId: "h-1",
+          result: { exitCode: 0, durationMs: 42, at: "2026-10-12T08:00:00.000Z" },
+        }),
+        call(clientB, "record_probe_result", {
+          hypothesisId: "h-2",
+          result: { exitCode: 0, durationMs: 12, at: "2026-10-12T08:01:00.000Z" },
+        }),
+      ]);
+      assert.notEqual(first.isError, true, `trial ${trial}: ${textOf(first)}`);
+      assert.notEqual(second.isError, true, `trial ${trial}: ${textOf(second)}`);
+      const session = await readSession(dir);
+      assert.deepEqual(
+        session.hypotheses.map((h) => [h.id, h.verdict, h.result !== null]),
+        [
+          ["h-1", "confirmed", true],
+          ["h-2", "refuted", true],
+        ],
+        `trial ${trial}: LOST -> ${session.hypotheses.map((h) => `${h.id}=${h.verdict}`).join(" ")}`,
+      );
+      assert.equal(session.hypotheses[0]?.result?.durationMs, 42);
+      assert.equal(session.hypotheses[1]?.result?.durationMs, 12);
+    }
+  } finally {
+    await Promise.allSettled([clientA.close(), clientB.close()]);
+    await rm(dir, { recursive: true, force: true });
+  }
 });

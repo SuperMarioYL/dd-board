@@ -118,6 +118,113 @@ test("validate rejects audit-trail states the protocol cannot produce", async ()
   }
 });
 
+test("validate rejects blank probe cmd/expect", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "ddboard-cli-test-"));
+  try {
+    const blanks = [
+      { id: "h-1", probe: { cmd: "echo hi", expect: "" } },
+      { id: "h-2", probe: { cmd: "echo hi", expect: "   " } },
+      { id: "h-3", probe: { cmd: "", expect: "exit code 0" } },
+      { id: "h-4", probe: { cmd: "   ", expect: "exit code 0" } },
+    ];
+    const file = path.join(dir, "blank-probe.json");
+    await writeFile(
+      file,
+      JSON.stringify({
+        bug: { title: "x", repro: "y" },
+        hypotheses: blanks.map(({ id, probe }) => ({
+          id,
+          statement: `${id} statement`,
+          probe,
+          status: "probeable",
+          verdict: "untested",
+          result: null,
+        })),
+        treatmentAuthorizedAt: null,
+      }),
+    );
+    const { stderr, code } = await runCli(["validate", file]);
+    assert.equal(code, 1);
+    assert.match(stderr, /校验失败/);
+    assert.match(stderr, /probe\.expect must be a non-blank/);
+    assert.match(stderr, /probe\.cmd must be a non-blank/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("validate enforces the two-hypothesis minimum while allowing the empty template", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "ddboard-cli-test-"));
+  try {
+    const one = path.join(dir, "one-hypothesis.json");
+    await writeFile(
+      one,
+      JSON.stringify({
+        bug: { title: "x", repro: "y" },
+        hypotheses: [
+          {
+            id: "h-1",
+            statement: "only one",
+            probe: null,
+            status: "unprobeable",
+            verdict: "downgraded-guess",
+            result: null,
+          },
+        ],
+        treatmentAuthorizedAt: null,
+      }),
+    );
+    const oneRun = await runCli(["validate", one]);
+    assert.equal(oneRun.code, 1);
+    assert.match(oneRun.stderr, /最少要求 2 条/);
+
+    const zero = path.join(dir, "zero-hypotheses.json");
+    await writeFile(
+      zero,
+      JSON.stringify({
+        bug: { title: "", repro: "" },
+        hypotheses: [],
+        treatmentAuthorizedAt: null,
+      }),
+    );
+    const zeroRun = await runCli(["validate", zero]);
+    assert.equal(zeroRun.code, 0);
+    assert.match(zeroRun.stdout, /OK/);
+
+    const two = path.join(dir, "two-hypotheses.json");
+    await writeFile(
+      two,
+      JSON.stringify({
+        bug: { title: "x", repro: "y" },
+        hypotheses: [
+          {
+            id: "h-1",
+            statement: "a",
+            probe: { cmd: "true", expect: "exit code 0" },
+            status: "probeable",
+            verdict: "confirmed",
+            result: { exitCode: 0, durationMs: 1, at: "2026-10-12T08:00:00.000Z" },
+          },
+          {
+            id: "h-2",
+            statement: "b",
+            probe: { cmd: "false", expect: "exit code 0" },
+            status: "probeable",
+            verdict: "refuted",
+            result: { exitCode: 1, durationMs: 1, at: "2026-10-12T08:01:00.000Z" },
+          },
+        ],
+        treatmentAuthorizedAt: "2026-10-12T09:00:00.000Z",
+      }),
+    );
+    const twoRun = await runCli(["validate", two]);
+    assert.equal(twoRun.code, 0);
+    assert.match(twoRun.stdout, /OK/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("render writes board.md and board.html into the working directory", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "ddboard-cli-test-"));
   try {

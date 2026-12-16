@@ -1,6 +1,6 @@
 # DD-Board 鉴别诊断协议 SPEC
 
-- 版本：v0.2（m1 定稿；v0.2 与已发布状态机对齐，并补 INV-3 / INV-4）
+- 版本：v0.3（m1 定稿；v0.2 与已发布状态机对齐并补 INV-3 / INV-4；v0.3 补 INV-5，明确空白探针、完整输出判定与 runner 失败语义）
 - 状态：已定稿，可对外发布
 - 字段权威实现：`src/schema.ts`（zod 定义是会话文件的唯一权威，本 SPEC 是其协议文本）
 - 会话文件：`.ddboard/session.json` — 单一事实源，纯 JSON、git 友好
@@ -25,8 +25,8 @@ Coding agent 修 Bug 最贵的浪费，是从不确立根因就连环试错。DD
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `cmd` | `string` | 最廉价的机器可判定命令 |
-| `expect` | `string` | 退出码或输出匹配，机器判定 |
+| `cmd` | `string` | 最廉价的机器可判定命令；去空白后必须非空 |
+| `expect` | `string` | 退出码或输出匹配，机器判定；去空白后必须非空（空白 `expect` 不能作为区分性证据） |
 
 ### ProbeResult — 探针判定证据
 
@@ -72,7 +72,7 @@ start_session → propose_hypotheses → record_probe_result / downgrade_hypothe
 
 ### 3.2 propose_hypotheses
 
-提交 top-N 根因假设（默认 N=3，协议最少要求 2 条）。每个假设必须绑定一条区分性探针（`cmd` + `expect`），或显式声明绑不出探针（`probe = null`，`status = "unprobeable"`）。
+提交 top-N 根因假设（默认 N=3，协议最少要求 2 条）。每个假设必须绑定一条区分性探针（`cmd` + `expect`，两者去空白后均须非空），或显式声明绑不出探针（`probe = null`，`status = "unprobeable"`）。空白探针在写入前被拒绝，会话文件保持不变。
 
 绑定探针的假设落盘时 `verdict = "untested"`，须先跑探针才能申请治疗授权。绑不出探针的假设在 propose 时即自动降级为 `verdict = "downgraded-guess"`（INV-2），不以 untested 身份混入治疗授权门——猜测从落盘那一刻起就是显式留痕的猜测。
 
@@ -86,7 +86,7 @@ start_session → propose_hypotheses → record_probe_result / downgrade_hypothe
 
 ### 3.5 request_treatment（治疗授权门）
 
-授权前检查 INV-1（§5）：存在 untested 活假设时拒绝，并返回缺口清单（所有 `verdict = "untested"` 的假设 id）；检查通过则写入 `treatmentAuthorizedAt`。
+授权前检查 INV-1（§5）与 INV-5（§5）：存在 untested 活假设时拒绝，并返回缺口清单（所有 `verdict = "untested"` 的假设 id）；会话假设少于 2 条（0 条模板或只有 1 条假设）同样拒绝，不写入 `treatmentAuthorizedAt`。全部检查通过才写入 `treatmentAuthorizedAt`。
 
 ### verdict 状态转移
 
@@ -103,14 +103,17 @@ untested            ──downgrade_hypothesis──→ downgraded-guess（探�
 
 判定规则：对比回报的证据与 `probe.expect`——
 
+- `expect` 去空白后为空时一律 `refuted`，并给出非空判定依据（空白字符串不能证明或排除任何假设）；
 - `expect` 形如 `exit code N`（忽略大小写与首尾空白）时按退出码判定：`ProbeResult.exitCode === N` 即 `confirmed`，否则 `refuted`；
 - 其他 `expect` 按输出片段判定：`ProbeResult.outputSnippet` 包含该字符串即 `confirmed`，否则（含未提供片段）`refuted`。
+
+参考 runner（`src/probes.ts`）在截断前用完整原始输出判定；落盘 `outputSnippet` 的 4000 字符上限只影响持久化，且当 `expect` 的命中位置超过上限时保留包含命中位置的窗口，使落盘证据重新判定得到相同 verdict。探针被超时、信号终止或超出输出缓冲区上限终止时没有数字退出码，runner 报错且不产生 verdict——绝不合成退出码。
 
 判定不依赖任何模型输出——探针的结论必须是机器可判定的。
 
 ## 5. 协议不变式
 
-四条不变式由 `src/schema.ts` 在会话校验时强制（`parseSession` / `ddboard validate`）。
+五条不变式由 `src/schema.ts` 在会话校验时强制（`parseSession` / `ddboard validate`）。
 
 ### INV-1 治疗授权门
 
@@ -127,6 +130,10 @@ untested            ──downgrade_hypothesis──→ downgraded-guess（探�
 ### INV-4 假设 id 唯一
 
 同一会话内假设 `id` 不得重复。诊断板的假设卡、排除留痕与治疗授权门的缺口清单都按 `id` 引用假设，重复 `id` 会让留痕指向两条不同的假设。
+
+### INV-5 假设数量下限
+
+会话要么是 0 条假设的 init/start_session 模板，要么包含至少 2 条相互竞争的根因假设；只有 1 条假设的会话被 schema 拒绝，治疗授权门同样拒绝少于 2 条假设的治疗请求。
 
 ## 6. status 字段权威规则
 
@@ -156,10 +163,12 @@ untested            ──downgrade_hypothesis──→ downgraded-guess（探�
 
 ## 9. 校验
 
-会话文件必须通过 zod 校验（字段定义 + INV-1 + INV-2）：
+会话文件必须通过 zod 校验（字段定义 + INV-1 至 INV-5）：
 
 ```
 ddboard validate .ddboard/session.json
 ```
 
 示例会话见 `examples/session.example.json`；校验失败时返回逐条 `addIssue` 错误（含假设 id 与违反的不变式）。
+
+会话写入使用同目录临时文件 + fsync + 原子 rename，写入中途失败不会截断既有会话；同一会话的读改写周期由进程内队列与 `.ddboard/session.lock` 目录锁共同串行化，多个 MCP server 进程共享同一项目目录也不会互相覆盖判定。

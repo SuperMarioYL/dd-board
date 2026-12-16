@@ -14,14 +14,24 @@ import { z } from "zod";
  *   probe result it was judged from is persisted. The audit trail is verdict +
  *   evidence, so neither half may stand alone.
  * - INV-4 unique ids: hypothesis ids identify one hypothesis across the session.
+ * - INV-5 hypothesis minimum: a session is either the zero-hypothesis template or
+ *   carries at least 2 competing hypotheses; exactly one hypothesis is rejected.
  * - Hypothesis.status is a denormalized copy of `probe != null`. Writers
  *   (init / record_probe_result) keep it in sync; the explicit field wins.
  */
 
 /** The cheapest machine-judgeable command that can confirm or refute a hypothesis. */
 export const ProbeSchema = z.object({
-  cmd: z.string(),
-  expect: z.string(),
+  cmd: z
+    .string()
+    .refine((value) => value.trim().length > 0, {
+      message: "probe.cmd must be a non-blank command",
+    }),
+  expect: z
+    .string()
+    .refine((value) => value.trim().length > 0, {
+      message: "probe.expect must be a non-blank machine-judgeable expectation",
+    }),
 });
 
 /**
@@ -54,6 +64,17 @@ export const DiagnosisSessionSchema = z
     treatmentAuthorizedAt: z.string().datetime({ offset: true }).nullable(),
   })
   .superRefine((session, ctx) => {
+    // INV-5：会话要么是 0 条假设的模板，要么至少 2 条相互竞争的假设——
+    // 只有 1 条假设的会话既不能做鉴别诊断，也不该通过校验
+    if (session.hypotheses.length === 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["hypotheses"],
+        message:
+          '协议最少要求 2 条根因假设（top-N 默认 N=3），only 1 presented——at least 2 competing hypotheses are required (the zero-hypothesis template is the only allowed session below the minimum)',
+      });
+    }
+
     const seenIds = new Set<string>();
     for (const [index, hypothesis] of session.hypotheses.entries()) {
       // INV-4：假设 id 标识会话内同一条假设，诊断板与缺口清单都按 id 引用

@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.3.0 — 2026-12-17
+
+修正性发布：封住审计留痕与探针判定上的六个漏洞——空白探针、非原子写入、跨进程丢更新、截断后再判定、单假设绕过授权门、信号终止伪造退出码。
+
+### 空白探针不再自动确认（fix-probe-blank-expect）
+
+- `ProbeSchema` 要求 `cmd` 与 `expect` 去空白后非空；空白探针在 `propose_hypotheses` 与 `ddboard validate` 都被拒绝。
+- `judgeProbe` 遇到空白或全空白 `expect` 直接判 `refuted` 并给出显式依据，而不是走 `includes("")` 把任意输出当证据。
+
+### 会话写入原子化（fix-atomic-session-writes）
+
+- `saveSession` 与 `saveSessionToFile` 共用同一个 temp-file → fsync → atomic rename 写入助手：写入中途失败（如 RLIMIT_FSIZE / ENOSPC）时旧会话逐字节保持不变、临时文件被清理。之前直接截断写入会在部分写后留下不可读的会话，毁掉已有判定。
+
+### 跨进程读写串行化（fix-cross-process-session-lock）
+
+- v0.2 的 promise 队列只串行单进程内的 tool 调用；两个共享同一项目目录的 MCP server 进程仍会互相覆盖 verdict。现在读改写周期由 `.ddboard/session.lock` 目录锁（mkdir 原子创建、finally 释放）跨进程互斥；实测两个进程并发 `record_probe_result` 20/20 次保留两条判定。
+
+### 判定使用完整输出，持久化保留命中区（fix-probe-judge-full-output）
+
+- `runProbe` 在截断前用完整输出判定；落盘的 `outputSnippet` 仍需遵守 4000 字符上限，当 `expect` 落在上限之后时保留包含命中位置的窗口，使重新判定同一证据得到相同 verdict。
+
+### 治疗授权门与校验强制两条假设下限（fix-treatment-gate-min-hypotheses）
+
+- `request_treatment` 与 schema 校验都要求会话至少有 2 条相互竞争的假设；仅 1 条假设不再能通过 `ddboard validate` 或获得治疗授权，0 条假设的 init/start_session 模板仍合法（INV-5）。
+
+### 被信号终止或超出缓冲区的探针不再伪造退出码（fix-probe-failure-no-synthetic-exit）
+
+- `runProbe` 不再把没有数字退出码的 exec 错误（SIGKILL、`ERR_CHILD_PROCESS_STDIO_MAXBUFFER` 等）强制记成 exitCode 1；这类失败作为 runner error 抛出并保留 signal/code，不产生 verdict。
+
 ## 0.2.0 — 2026-11-10
 
 修正性发布：会话文件是单一事实源，这一版把「并发写丢更新」和「校验器放行不可能状态」两个漏洞补上，并把 SPEC 与已发布的状态机对齐。

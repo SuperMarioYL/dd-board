@@ -1,6 +1,6 @@
 {
   "name": "dd-board",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Differential-diagnosis protocol for coding agents: force root-cause hypotheses, cheap discriminating probes, and treatment authorization before any fix.",
   "license": "MIT",
   "type": "module",
