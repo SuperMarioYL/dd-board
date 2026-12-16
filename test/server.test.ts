@@ -633,6 +633,73 @@ test("a failed MCP session write leaves the prior session readable", async () =>
   );
 });
 
+test("sequential cross-process calls persist both verdicts and release the lock after errors", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "ddboard-cross-process-seq-"));
+  const connect = async (): Promise<Client> => {
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [SERVER_ENTRY],
+      cwd: dir,
+      stderr: "pipe",
+    });
+    const client = new Client({ name: "dd-board-test", version: "0.0.0" });
+    await client.connect(transport);
+    return client;
+  };
+  const clientA = await connect();
+  const clientB = await connect();
+  try {
+    await call(clientA, "start_session", { bug: BUG });
+    await call(clientA, "propose_hypotheses", {
+      hypotheses: [
+        {
+          id: "h-1",
+          statement: "空购物车触发除零",
+          probe: { cmd: "npm test -- cart.empty", expect: "exit code 0" },
+        },
+        {
+          id: "h-2",
+          statement: "缓存击穿导致空指针",
+          probe: { cmd: "grep -rn cache src/cart.ts", expect: "exit code 0" },
+        },
+      ],
+    });
+    const first = await call(clientA, "record_probe_result", {
+      hypothesisId: "h-1",
+      result: { exitCode: 0, durationMs: 42, at: "2026-10-12T08:00:00.000Z" },
+    });
+    assert.notEqual(first.isError, true, textOf(first));
+    const second = await call(clientB, "record_probe_result", {
+      hypothesisId: "h-2",
+      result: { exitCode: 0, durationMs: 12, at: "2026-10-12T08:01:00.000Z" },
+    });
+    assert.notEqual(second.isError, true, textOf(second));
+
+    const session = await readSession(dir);
+    assert.deepEqual(
+      session.hypotheses.map((h) => [h.id, h.verdict]),
+      [
+        ["h-1", "confirmed"],
+        ["h-2", "confirmed"],
+      ],
+    );
+
+    // 临界区内报错后锁必须释放：另一个进程的后续调用正常完成
+    const failed = await call(clientB, "record_probe_result", {
+      hypothesisId: "h-404",
+      result: { exitCode: 0, durationMs: 1, at: "2026-10-12T08:02:00.000Z" },
+    });
+    assert.equal(failed.isError, true);
+    const authorized = await call(clientA, "request_treatment", { summary: "修复已验证根因" });
+    assert.notEqual(authorized.isError, true, textOf(authorized));
+    assert.match(textOf(authorized), /治疗已授权/);
+    assert.deepEqual(await readdir(path.join(dir, ".ddboard")), ["session.json"]);
+  } finally {
+    await Promise.allSettled([clientA.close(), clientB.close()]);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("two MCP server processes sharing one project persist both verdicts (20/20 trials)", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "ddboard-cross-process-"));
   const connect = async (): Promise<Client> => {
