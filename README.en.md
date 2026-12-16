@@ -17,7 +17,7 @@
 
 The most expensive waste in agent-driven bug fixing is an agent that never establishes a root cause and simply retries in circles until the budget burns out. DD-Board enforces diagnosis before treatment: before any fix, the agent must produce top-N competing root-cause hypotheses, each bound to the cheapest **discriminating probe** it can — a command or test whose outcome is machine-judgeable. Probes run first; only then is treatment authorized. A hypothesis that cannot carry a probe is automatically downgraded to an unverified guess. The protocol engine is model-agnostic — you bring the agent, DD-Board holds the protocol state machine, the treatment gate, and the static diagnosis board.
 
-## Why DD-Board
+## <img src="https://api.iconify.design/tabler/alert-triangle.svg?color=%232EA043" width="22" height="22" alt=""> Why DD-Board
 
 Mainstream agent loops merge "diagnosis" and "treatment" into one implicit action: inside the context window there is no difference between a guess and a verified fact, so every fix is built on unverified premises. Writing "diagnose first" in a prompt is an **agreement**, not **enforcement** — the model can forget it or route around it. DD-Board moves that step into the MCP tool layer, where the protocol simply refuses violations:
 
@@ -31,7 +31,7 @@ Mainstream agent loops merge "diagnosis" and "treatment" into one implicit actio
 
 The core primitive is "hypothesis ⇄ discriminating probe enforced binding + unverified-downgrade semantics + treatment authorization gate". The full protocol text lives in [protocol/SPEC.md](./protocol/SPEC.md).
 
-## How it works
+## <img src="https://api.iconify.design/tabler/route.svg?color=%232EA043" width="22" height="22" alt=""> How it works
 
 Two processes. No server, no database:
 
@@ -68,7 +68,7 @@ Two processes. No server, no database:
 - **INV-4 unique ids**: hypothesis ids are unique within a session; the board and the gap list reference a hypothesis by its id.
 - **INV-5 hypothesis minimum**: a session is either the zero-hypothesis initialization template or holds at least 2 competing hypotheses; a one-hypothesis session is rejected by validation and by the treatment gate.
 
-## Quickstart
+## <img src="https://api.iconify.design/tabler/rocket.svg?color=%232EA043" width="22" height="22" alt=""> Quickstart
 
 Prerequisites: Node.js >= 22 and any MCP-capable coding agent host (Claude Code, Cline, etc). From install to your first diagnosis board in under 10 minutes.
 
@@ -139,9 +139,13 @@ node dist/cli.js render examples/session.example.json   # writes board.md / boar
 
 `examples/session.example.json` is a complete example session (synthetic bug): 2 probeable hypotheses judged, 1 downgraded for having no probe, treatment authorized.
 
-## Demo
+## <img src="https://api.iconify.design/tabler/player-play.svg?color=%232EA043" width="22" height="22" alt=""> Demo
 
-A full walkthrough transcript (init → propose → probe → treatment-gate refusal → render): [assets/demo-script.md](./assets/demo-script.md). The terminal recording script (vhs) lives at [assets/demo.tape](./assets/demo.tape).
+A full walkthrough transcript (init → propose → probe → treatment-gate refusal → render): [assets/demo-script.md](./assets/demo-script.md). The terminal recording script (vhs) lives at [assets/demo.tape](./assets/demo.tape), and the real terminal recording (asciinema) is at [assets/demo.cast](./assets/demo.cast) (`asciinema play assets/demo.cast`).
+
+[![Static diagnosis board rendered from the example session](./assets/board-preview.png)](./assets/demo.cast)
+
+This is an actual screenshot of board.html rendered from `examples/session.example.json` by `ddboard render`; click it to open the full terminal recording (~31s: init, the MCP treatment-gate refusal, and render).
 
 The key moment — the agent jumps to a fix while hypotheses are untested, and the gate refuses it on the spot, naming the gaps:
 
@@ -152,9 +156,9 @@ dd-board → agent:
 先对每条假设 record_probe_result 拿到 confirmed/refuted，绑不出探针的用 downgrade_hypothesis 降级，再重新申请治疗。
 ```
 
-(The protocol's refusal text is in Chinese — it is addressed to the agent, and the gate speaks the language of the protocol engine.) Once the verdicts are in and treatment is re-requested, the gate opens; the rendered board keeps every refuted branch and downgraded guess on the record (the example bug is synthetic; see demo-script.md for the full storyboard).
+(The protocol's refusal text is in Chinese — it is addressed to the agent, and the gate speaks the language of the protocol engine.) Once the verdicts are in and treatment is re-requested, the gate opens; the rendered board keeps every refuted branch and downgraded guess on the record (the example bug is synthetic; see demo-script.md and assets/demo.cast for the full storyboard).
 
-## Capabilities and interfaces
+## <img src="https://api.iconify.design/tabler/terminal-2.svg?color=%232EA043" width="22" height="22" alt=""> Capabilities and interfaces
 
 CLI (`ddboard`):
 
@@ -188,7 +192,7 @@ The audit trail is **verdict-level plus evidence-level**: every executed probe p
 
 Current boundaries (v0.3): static rendering only, no live web board; no automatic root-cause analysis and no built-in models — the protocol engine is model-agnostic and you bring the agent; probes are executed and reported by the agent on the host side.
 
-## Configuration
+## <img src="https://api.iconify.design/tabler/adjustments-horizontal.svg?color=%232EA043" width="22" height="22" alt=""> Configuration
 
 There is no config file — convention over configuration:
 
@@ -199,7 +203,7 @@ There is no config file — convention over configuration:
 - Session writes use a temp file + fsync + atomic rename, and read-modify-write cycles are serialized by an in-process queue plus the cross-process `.ddboard/session.lock`.
 - Requires Node.js >= 22.
 
-## Roadmap
+## <img src="https://api.iconify.design/tabler/map-2.svg?color=%232EA043" width="22" height="22" alt=""> Roadmap
 
 **Shipped (0.3.0)**
 
@@ -215,7 +219,7 @@ There is no config file — convention over configuration:
 - Severity gating: enforce the protocol only after N failures or $X of spend, so trivial bugs skip the ceremony
 - Enterprise edition: audit export of diagnosis trails, multi-repo aggregation, SSO, private harness integration
 
-## Pricing
+## <img src="https://api.iconify.design/tabler/building-skyscraper.svg?color=%232EA043" width="22" height="22" alt=""> Pricing
 
 DD-Board targets commercial engineering teams that run long autonomous bug-fixing agents and pay per token:
 

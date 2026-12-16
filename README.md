@@ -17,7 +17,7 @@
 
 Coding Agent 修 Bug 最贵的浪费，是 Agent 从不确立根因就连环试错、烧完预算回到起点。DD-Board 用鉴别诊断协议强制 Agent 先诊断后治疗：动手修复前必须给出 top-N 根因假设，每个假设绑定一条最廉价的**区分性探针**（一条结果可机器判定的命令或测试），先跑探针拿到 verdict，再申请治疗授权；跑不出探针的假设自动降级为「未验证猜测」。协议引擎模型无关——你自带 agent，DD-Board 只持有协议状态机、治疗授权门与静态诊断板。
 
-## 为什么需要 DD-Board
+## <img src="https://api.iconify.design/tabler/alert-triangle.svg?color=%232EA043" width="22" height="22" alt=""> 为什么需要 DD-Board
 
 主流 Agent 循环把「诊断」和「治疗」合并成一个隐式动作：上下文里分不清哪句是猜测、哪句是已验证事实，后续修复全部建立在未验证前提上。prompt 里写一句「先诊断」是**约定**，不是**强制**——模型可以忘、可以绕。DD-Board 把这一步放进 MCP 工具层，协议直接拒绝违规操作：
 
@@ -31,7 +31,7 @@ Coding Agent 修 Bug 最贵的浪费，是 Agent 从不确立根因就连环试�
 
 核心原语是「假设 ⇄ 区分性探针的强制绑定 + 未验证降级语义 + 治疗授权门」，协议全文见 [protocol/SPEC.md](./protocol/SPEC.md)。
 
-## 工作原理
+## <img src="https://api.iconify.design/tabler/route.svg?color=%232EA043" width="22" height="22" alt=""> 工作原理
 
 两个进程，无服务、无数据库：
 
@@ -68,7 +68,7 @@ Coding Agent 修 Bug 最贵的浪费，是 Agent 从不确立根因就连环试�
 - **INV-4 id 唯一**：假设 id 在会话内唯一，诊断板与缺口清单都按 id 引用同一条假设。
 - **INV-5 假设数量下限**：会话要么是 0 条假设的初始化模板，要么至少有 2 条相互竞争的假设；只有 1 条假设的会话会被校验与治疗授权门拒绝。
 
-## 快速开始
+## <img src="https://api.iconify.design/tabler/rocket.svg?color=%232EA043" width="22" height="22" alt=""> 快速开始
 
 前置：Node.js >= 22；任意支持 MCP 的 coding agent host（Claude Code、Cline 等）。从安装到第一张诊断板，目标 10 分钟以内。
 
@@ -139,9 +139,13 @@ node dist/cli.js render examples/session.example.json   # 在当前目录产出 
 
 `examples/session.example.json` 是一个完整的示例会话（合成 bug）：2 条可探针假设已判定、1 条绑不出探针已降级、治疗已授权。
 
-## 演示
+## <img src="https://api.iconify.design/tabler/player-play.svg?color=%232EA043" width="22" height="22" alt=""> 演示
 
-完整流程 transcript（init → propose → probe → 治疗授权门拒绝 → render）：[assets/demo-script.md](./assets/demo-script.md)，终端录制脚本（vhs）见 [assets/demo.tape](./assets/demo.tape)。
+完整流程 transcript（init → propose → probe → 治疗授权门拒绝 → render）：[assets/demo-script.md](./assets/demo-script.md)，终端录制脚本（vhs）见 [assets/demo.tape](./assets/demo.tape)，实际终端录制的 asciinema 回放见 [assets/demo.cast](./assets/demo.cast)（`asciinema play assets/demo.cast`）。
+
+[![示例会话渲染的静态诊断板](./assets/board-preview.png)](./assets/demo.cast)
+
+上图是 `examples/session.example.json` 经 `ddboard render` 生成的 board.html 实际截图；点击查看完整终端录制（约 31s，含 init、MCP 授权门拒绝与 render）。
 
 核心一幕——假设还没验证，agent 抢跑治疗，授权门当场拒绝并点名缺口：
 
@@ -152,9 +156,9 @@ dd-board → agent:
 先对每条假设 record_probe_result 拿到 confirmed/refuted，绑不出探针的用 downgrade_hypothesis 降级，再重新申请治疗。
 ```
 
-补齐判定后重新申请，授权放行；`ddboard render` 的诊断板上，被排除的分支与降级猜测完整留痕（示例 bug 为合成数据，完整分镜见 demo-script.md）。
+补齐判定后重新申请，授权放行；`ddboard render` 的诊断板上，被排除的分支与降级猜测完整留痕（示例 bug 为合成数据，完整分镜见 demo-script.md 与 assets/demo.cast）。
 
-## 能力与接口
+## <img src="https://api.iconify.design/tabler/terminal-2.svg?color=%232EA043" width="22" height="22" alt=""> 能力与接口
 
 CLI（`ddboard`）：
 
@@ -188,7 +192,7 @@ CLI（`ddboard`）：
 
 当前边界（v0.3）：只渲染静态文件，没有实时 Web 看板；不做自动根因分析、不内置任何模型——协议引擎模型无关，agent 由你自带；探针由 agent 在 host 侧执行并回报结果。
 
-## 配置
+## <img src="https://api.iconify.design/tabler/adjustments-horizontal.svg?color=%232EA043" width="22" height="22" alt=""> 配置
 
 没有配置文件——约定优于配置：
 
@@ -199,7 +203,7 @@ CLI（`ddboard`）：
 - 会话写入为临时文件 + fsync + 原子 rename，读改写周期由进程内队列与 `.ddboard/session.lock` 跨进程锁串行化。
 - 运行时要求 Node.js >= 22。
 
-## Roadmap
+## <img src="https://api.iconify.design/tabler/map-2.svg?color=%232EA043" width="22" height="22" alt=""> Roadmap
 
 **已实现（0.3.0）**
 
@@ -215,7 +219,7 @@ CLI（`ddboard`）：
 - 严重度门控：N 次失败或烧掉 $X 后才强制协议，小 bug 不过度诊断
 - 企业版：诊断留痕审计导出、多仓库聚合、SSO、私有 harness 集成
 
-## 付费与私有化
+## <img src="https://api.iconify.design/tabler/building-skyscraper.svg?color=%232EA043" width="22" height="22" alt=""> 付费与私有化
 
 DD-Board 面向按 token 付账、跑长时自主修 Bug 的商业工程团队：
 

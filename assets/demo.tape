@@ -40,5 +40,5 @@ Sleep 1500ms
 Type "node /tmp/dd-board/dist/cli.js render /tmp/dd-board/examples/session.example.json" Enter
 Sleep 1500ms
 
-Type "sed -n '1,40p' board.md" Enter
+Type "sed -n '1,49p' board.md" Enter
 Sleep 4000ms

@@ -104,7 +104,7 @@ $ ddboard render
 - board.html
 共 3 条假设（1 confirmed / 1 refuted / 1 downgraded-guess / 0 untested）。打开 board.html 核对假设卡与排除留痕。
 
-$ sed -n '1,40p' board.md
+$ sed -n '1,49p' board.md
 # 诊断板 — 商品详情页偶发返回价格翻新前的旧价格
 
 > DD-Board 鉴别诊断留痕 · 由 .ddboard/session.json 渲染 · 会话文件即单一事实源
@@ -144,6 +144,16 @@ $ sed -n '1,40p' board.md
   - 期望判定: exit code 1
 - **探针结果**: 退出码 0 · 耗时 2876ms · 2026-10-12T08:47:33.000Z
   - 输出片段:
+
+    ```
+    redis pool exhausted under load, but in-process fallback never triggered; 0/200 responses served from stale local cache
+    ```
+
+### [h-3] 上游价格服务在发布窗口写入了脏数据（上游访问日志已滚动过期，无法用一条廉价命令区分）
+
+- **判定**: downgraded-guess（降级猜测）
+- **状态**: unprobeable
+- **探针**: 无（unprobeable — 绑不出区分性探针）
 ````
 
-被排除的 h-2 与降级的 h-3 完整保留在诊断板的「排除分支留痕」里——这就是会话文件作为审计留痕的可读投影。
+被排除的 h-2 与降级的 h-3 完整保留在诊断板的「排除分支留痕」里——这就是会话文件作为审计留痕的可读投影。实际终端录制见 `assets/demo.cast`（`asciinema play assets/demo.cast`）。
